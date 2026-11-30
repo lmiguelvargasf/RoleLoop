@@ -3,6 +3,8 @@ import { discover, safeFetchText } from "../domain/connectors.js";
 import { countryLabelInProse } from "../domain/geography.js";
 import { agencyBoards, type AgencyBoard } from "../shared/recruiting-agencies.js";
 import type { Opportunity, Preferences } from "../shared/types.js";
+import { fetchLupaOpenings } from "./lupa-openings.js";
+import { fetchAwanaOpenings } from "./awana-openings.js";
 
 export interface AgencyOpeningResult {
   agencyId: string;
@@ -10,6 +12,7 @@ export interface AgencyOpeningResult {
   jobs: Opportunity[];
   error?: string;
   warning?: string;
+  unreadUrls?: string[];
 }
 
 // Silver publishes named clients and clean role titles alongside the same
@@ -72,6 +75,18 @@ function clientCountryFromPosting(description: string): string | undefined {
 }
 
 async function readBoard(board: AgencyBoard, preferences: Preferences) {
+  if (board.provider === "lupa" || board.provider === "awana") {
+    const result = board.provider === "lupa" ? await fetchLupaOpenings() : await fetchAwanaOpenings();
+    for (const job of result.jobs) {
+      const country = clientCountryFromPosting(job.description);
+      if (country && job.agency && !job.agency.clientCountry) {
+        job.agency.clientCountry = country;
+        job.companyCountry = country;
+        job.companyCountrySource = job.url;
+      }
+    }
+    return result;
+  }
   let warning: string | undefined;
   const clientDetails = board.id === "silver-dev" ? silverClients(board).catch(() => {
     warning = "Silver.dev client details are unavailable. Openings come from its published Ashby board.";

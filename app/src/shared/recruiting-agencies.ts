@@ -1,13 +1,15 @@
 export interface AgencyBoard {
   id: string;
   name: string;
-  provider: "ashby" | "lever";
+  provider: "ashby" | "lever" | "lupa" | "awana";
   board: string;
 }
 
 // Public job boards that publish individual requisitions. A board identifies
 // the recruiter, not necessarily the end client or its headquarters.
 export const agencyBoards: readonly AgencyBoard[] = [
+  { id: "lupa-hire", name: "Lupa Hire", provider: "lupa", board: "lupa-hire" },
+  { id: "awana", name: "Awana", provider: "awana", board: "awana" },
   { id: "silver-dev", name: "Silver.dev", provider: "ashby", board: "silver" },
   { id: "sierra-studio", name: "Sierra Studio", provider: "ashby", board: "sierra-studio" },
   { id: "devsavant", name: "DevSavant", provider: "ashby", board: "devsavant" },

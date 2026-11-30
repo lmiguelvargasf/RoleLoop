@@ -88,6 +88,7 @@ import {
 import { JobFitDetails } from "./JobFitDetails";
 import { JobPriorityBadge } from "./JobPriorityBadge";
 import { AgencyClient, jobCompanyLabel } from "./JobAgency";
+import { hasAgencyCoverage } from "./AgencyScanCoverage";
 import {
   JobHiringLocation,
   JobLocationDetails,
@@ -1345,6 +1346,7 @@ export function Opportunities({
       {showAgencies ? (
         <AgencySearchSummary
           run={activeSearch ?? searches[0]}
+          lastScan={searches.find(hasAgencyCoverage)}
           count={list.length}
           hasShortlist={Boolean(data.agencyShortlist?.length)}
         />

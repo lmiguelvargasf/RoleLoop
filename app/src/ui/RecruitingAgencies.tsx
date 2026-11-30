@@ -2,6 +2,7 @@ import { LoaderCircle } from "lucide-react";
 import type { Opportunity, Run } from "../shared/types";
 import { isTrackedApplication } from "../shared/application-board";
 import { explainFailure } from "./activity-model";
+import { AgencyScanCoverage } from "./AgencyScanCoverage";
 import "./RecruitingAgencies.css";
 
 /** Preserve the worker's ranking within the displayed readiness groups. */
@@ -51,10 +52,12 @@ export function JobSearchProgress({ run }: { run: Run }) {
 
 export function AgencySearchSummary({
   run,
+  lastScan,
   count,
   hasShortlist,
 }: {
   run?: Run;
+  lastScan?: Run;
   count: number;
   hasShortlist: boolean;
 }) {
@@ -63,31 +66,17 @@ export function AgencySearchSummary({
   const partial = run?.status === "completed" && run.outcome === "partial";
   const failure = failed ? explainFailure(run.message, "search") : undefined;
   const repair = failure?.action;
-  const sourcesFailed = run?.summary?.sourcesFailed ?? 0;
-  const fitsFailed = run?.summary?.evaluationFailures ?? 0;
-  const incomplete = [
-    sourcesFailed
-      ? `${sourcesFailed} agency ${sourcesFailed === 1 ? "board was" : "boards were"} unavailable.`
-      : "",
-    fitsFailed
-      ? `CV matching could not finish for ${fitsFailed} ${fitsFailed === 1 ? "role" : "roles"}.`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
   return (
     <>
       {(failed || partial) && (
         <p className="agency-search-notice" role="status">
-          {failure
-            ? failure.description
-            : incomplete || "The search returned partial results."}
+          {failure?.description ?? "Search again to retry incomplete checks."}
           {failed &&
           count > 0 &&
           !/previous shortlist/i.test(failure?.description ?? "")
             ? " Showing your previous shortlist."
             : ""}
-          {partial ? " Search again to retry." : ""}{" "}
+          {" "}
           {repair &&
             ["account", "settings", "profile"].includes(repair.page) && (
               <>
@@ -98,6 +87,7 @@ export function AgencySearchSummary({
           <a href="#activity?filter=searches">View search activity</a>
         </p>
       )}
+      {lastScan && <AgencyScanCoverage run={lastScan} latest />}
       {count > 0 ? (
         <div className="agency-shortlist-heading">
           <h2>Shortlist</h2>

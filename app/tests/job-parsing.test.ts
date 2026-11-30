@@ -76,6 +76,33 @@ describe("practical job requirement parsing", () => {
     expect(requirements[3].skills).toContain("Python");
   });
 
+  it.each([
+    ["Requirements &amp; Qualifications", "Nice to Have / Deseable"],
+    ["Requisitos y calificaciones", "Requisitos deseables"],
+  ])("extracts Spanish qualifications under %s, including nested Lever lists", (required, preferred) => {
+    const item = (text: string) => `<li>\n<p>${text}</p>\n</li>`;
+    const { requirements } = extractRequirementDetails([
+      "<p>Sobre la empresa</p><p>Construimos productos para clientes internacionales.</p>",
+      "<h3>Main Stack</h3><ul><li>React, TypeScript y otras herramientas del equipo.</li></ul>",
+      "<h3>Main Responsibilities</h3><ul><li>Colaborar con el equipo de diseño.</li></ul>",
+      `<h3><strong>${required}</strong></h3>`,
+      "<p>Te invitamos a conocer nuestro equipo.</p>",
+      "<ul>",
+      item("<strong>Experiencia:</strong> Cinco años desarrollando software."),
+      item("<strong>Dominio técnico:</strong> Node.js, React.js y TypeScript."),
+      item("<strong>Inglés:</strong> Nivel B2 para reuniones internacionales."),
+      "</ul>",
+      `<h3>${preferred}</h3><ul>${item("Conocimientos de Kubernetes y Terraform.")}</ul>`,
+      "<h3>Beneficios</h3><ul><li>Flexibilidad para trabajar desde casa.</li></ul>",
+    ].join("\n"));
+    expect(requirements.map(({text, essential}) => [text, essential])).toEqual([
+      ["Experiencia: Cinco años desarrollando software.", true],
+      ["Dominio técnico: Node.js, React.js y TypeScript.", true],
+      ["Inglés: Nivel B2 para reuniones internacionales.", true],
+      ["Conocimientos de Kubernetes y Terraform.", false],
+    ]);
+  });
+
   it("preserves substantive qualification prose when the same section also has bullets", () => {
     const { requirements, requirementsTruncated } = extractRequirementDetails(
       "Requirements\nYou have five years of production ownership.\n- Experience with TypeScript\nJoin our team and help shape the future!",

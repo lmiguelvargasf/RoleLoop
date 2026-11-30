@@ -100,6 +100,8 @@ In **Job opportunities**, the search button follows the selected tab. **Job list
 
 Before saving new jobs, discovery skips explicit conflicts with your remote hiring eligibility, employer country, salary policy, posting-date window or application deadline. Missing or uncertain facts remain available for review. Previously saved jobs continue to refresh so application history and corrected source details remain available. Jobs can still move outside your criteria as they age or your preferences change.
 
+On **Agency roles**, expand **Openings by agency** to see which dashboards reported openings and how your target roles, hiring location, and pay preferences narrowed the shortlist. **Activity** keeps the breakdown for each new search.
+
 **Target company countries** accepts multiple countries separated by commas, such as `Netherlands, Germany, United States`. Jobs and startups can match any listed headquarters country; leave the field blank to include all countries. Existing single-country preferences still work. **Working country** remains separate and determines remote hiring eligibility.
 
 Company boards and feeds are maintained internally. Ashby, Greenhouse and Lever host individual employers’ boards; connecting one board does not search every employer using that platform. The board for Ashby itself contains openings at Ashby, while its customers have separate boards. Job feeds cover multiple employers.

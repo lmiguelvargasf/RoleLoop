@@ -112,6 +112,8 @@ integration("private agency search", () => {
         ...t.role("wrong-country"),
         location: "Remote · United States only",
         remoteScope: "us" as const,
+        salaryMin: 30000,
+        salaryMax: 40000,
       };
       const expired = {
         ...t.role("expired"),
@@ -122,6 +124,13 @@ integration("private agency search", () => {
       );
       await expect(t.search()).resolves.toContain("5 agency roles");
       const snapshot = await t.bootstrap(t.store);
+      expect(snapshot.runs[0].summary?.agencyScan).toEqual({
+        boards: [{ id: "example", name: "Example Recruiting", openings: 11 }],
+        titleMatches: 11,
+        eligible: 7,
+        conflicts: { hiringLocation: 1, salary: 1 },
+        shortlisted: 5,
+      });
       expect(snapshot.agencyShortlist).toHaveLength(5);
       expect(new Set(snapshot.agencyShortlist).size).toBe(5);
       expect(snapshot.agencyShortlist).not.toContain(tracked.id);
@@ -181,7 +190,11 @@ integration("private agency search", () => {
         { ...t.board([])[0], error: "Unavailable" },
       ]);
       await expect(t.search()).rejects.toThrow("previous shortlist was kept");
-      expect((await t.bootstrap(t.store)).agencyShortlist).toEqual(first);
+      const outage = await t.bootstrap(t.store);
+      expect(outage.agencyShortlist).toEqual(first);
+      expect(outage.runs[0].summary?.agencyScan?.boards).toEqual([
+        { id: "example", name: "Example Recruiting" },
+      ]);
 
       const changed = {
         ...initial,
@@ -223,6 +236,32 @@ integration("private agency search", () => {
           companyCountry: "United States",
           agency: { exclusive: false },
         },
+      });
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it("retains a previous role when only its detail page is unreadable", async () => {
+    const t = await setup();
+    try {
+      const first = t.role("unread"), closed = t.role("closed"), next = t.role("new");
+      const noRequirements = { ...t.role("no-requirements"), requirements: [] };
+      t.openings.mockResolvedValue(t.board([first, closed]));
+      await t.search();
+      t.openings.mockResolvedValue([{
+        ...t.board([next, noRequirements])[0],
+        warning: "One detail page could not be read.",
+        unreadUrls: [first.url],
+      }]);
+      await t.search();
+      const { runs, agencyShortlist } = await t.bootstrap(t.store);
+      expect(agencyShortlist).toEqual([next.id, first.id]);
+      expect(runs[0]).toMatchObject({
+        outcome: "partial",
+        summary: { sourcesFailed: 0, agencyScan: {
+          boards: [{ id: "example", openings: 2, unread: 1 }], shortlisted: 2, withoutRequirements: 1,
+        } },
       });
     } finally {
       await t.cleanup();

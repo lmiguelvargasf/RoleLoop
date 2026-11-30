@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Bootstrap } from "../shared/types";
 import { applicationCounts } from "../shared/discovery";
+import { AgencyScanCoverage, hasAgencyCoverage } from "./AgencyScanCoverage";
 import {
   buildActivityItems,
   type ActivityItem,
@@ -199,6 +200,7 @@ function ActivityEntry({
   expandChildren?: boolean;
 }) {
   const summary = item.summary;
+  const agencyScan = item.run && hasAgencyCoverage(item.run) ? item.run : undefined;
   const events = item.events || [];
   return (
     <article
@@ -217,7 +219,7 @@ function ActivityEntry({
         </div>
         {nested ? <h4>{item.title}</h4> : <h3>{item.title}</h3>}
         <p className="activity-description">{item.description}</p>
-        {summary && (
+        {agencyScan ? <AgencyScanCoverage run={agencyScan} /> : summary && (
           <dl className="activity-results" aria-label="Search results">
             <div>
               <dt>new opportunities</dt>
@@ -273,7 +275,12 @@ function ActivityEntry({
                 {new Date(item.updatedAt).toLocaleString()}.
               </p>
             )}
-            {summary && (
+            {summary && agencyScan ? (
+              <p className="activity-run-summary">
+                {summary.newOpportunities.toLocaleString()} newly saved ·{" "}
+                {summary.existingOpportunities.toLocaleString()} already saved
+              </p>
+            ) : summary && (
               <p className="activity-run-summary">
                 {summary.evaluated.toLocaleString()} evaluated ·{" "}
                 {summary.sourcesChecked.toLocaleString()} sources checked ·{" "}

@@ -93,8 +93,11 @@ export async function validatePublicUrl(
 export async function safeFetchText(
   input: string,
   redirects = 0,
+  allowedOrigin?: string,
 ): Promise<{ text: string; url: string }> {
   if (redirects > 3) throw new Error("The website redirected too many times.");
+  if (allowedOrigin && new URL(input).origin !== allowedOrigin)
+    throw new Error("The listing redirected away from the publisher’s website.");
   const { url, address, family } = await validatePublicUrl(input);
   const response = await new Promise<{
     text: string;
@@ -165,6 +168,7 @@ export async function safeFetchText(
     return safeFetchText(
       new URL(response.location, url).toString(),
       redirects + 1,
+      allowedOrigin,
     );
   return { text: response.text, url: url.toString() };
 }
@@ -346,7 +350,7 @@ const skills: Record<string, RegExp> = {
   Testing: /\b(?:automated|unit|integration) tests?\b|\btesting\b/i,
 };
 // Bump when saved, uncorrected job descriptions need their requirements reparsed.
-export const REQUIREMENT_EXTRACTION_VERSION = 8;
+export const REQUIREMENT_EXTRACTION_VERSION = 9;
 
 type RequirementSection =
   | "essential"
@@ -357,6 +361,10 @@ type RequirementSection =
 const requirementHeadings: ReadonlyArray<
   readonly [RequirementSection, RegExp]
 > = [
+  ["essential", /^(?:requirements (?:&|and) qualifications|requisitos(?: (?:y (?:calificaciones|cualificaciones)|técnicos|mínimos|indispensables|obligatorios))?)$/i],
+  ["preferred", /^(?:nice[- ]to[- ]haves?\s*\/\s*deseables?|(?:requisitos |habilidades )?deseables?)$/i],
+  ["responsibilities", /^(?:main responsibilities|responsabilidades(?: principales)?)$/i],
+  ["ignore", /^(?:main stack|beneficios|qué ofrecemos|sobre (?:nosotros|la empresa|el equipo))$/i],
   [
     "preferred",
     /^(?:nice[- ]to[- ]haves?|(?:(?:strongly|highly) )?preferred(?: qualifications| skills| experience)?|bonus(?: points)?(?: if you)?|desirable(?: qualifications| skills)?|additional skills(?: that you might also bring)?|what (?:would|will) make you stand out|other things we value)$/i,
@@ -438,6 +446,8 @@ export function extractRequirementDetails(
   // interpreting headings so legal footers never become one giant requirement.
   const lines = plainText(description, true)
     .replace(/([^\n])([•●])/g, "$1\n$2")
+    // Formatted ATS lists may start each <li> with a newline and a paragraph.
+    .replace(/^[^\S\n]*([•●])[^\S\n]*\n[^\S\n]*(?=[^\s#•●])/gm, "$1 ")
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);

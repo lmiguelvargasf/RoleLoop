@@ -86,6 +86,132 @@ function run(
 }
 afterEach(() => vi.unstubAllGlobals());
 
+const scanSummary: NonNullable<Run["summary"]> = {
+  sourcesChecked: 3,
+  sourcesFailed: 1,
+  evaluated: 3,
+  evaluationFailures: 1,
+  newOpportunities: 1,
+  existingOpportunities: 0,
+  draftsCreated: 0,
+  draftFailures: 0,
+  companiesConnected: 0,
+  agencyScan: {
+    boards: [
+      { id: "agency", name: "Agency One", openings: 12, unread: 2 },
+      { id: "empty", name: "Empty board", openings: 0 },
+      { id: "offline", name: "Offline board" },
+    ],
+    titleMatches: 7,
+    withoutRequirements: 1,
+    eligible: 5,
+    shortlisted: 1,
+    conflicts: { hiringLocation: 2, salary: 1 },
+  },
+};
+
+describe("agency search coverage", () => {
+  const finished = {
+    ...run("agencies", "completed"),
+    outcome: "partial" as const,
+    summary: scanSummary,
+  };
+  it("exposes the same scan totals, partial coverage and per-board breakdown in both views", () => {
+    const pending = {
+      ...run("agencies", "running"),
+      id: "fresh-agency-search",
+    };
+    const workspace = data([agencyJob], { runs: [pending, finished] });
+    const screens = [
+      render("#jobs?category=agencies", workspace),
+      load(renderToStaticMarkup(<ActivityPage data={workspace} />)),
+    ];
+    for (const $ of screens) {
+      const scan = $(".agency-scan");
+      expect(scan).toHaveLength(1);
+      expect(
+        scan
+          .find("dl div")
+          .map((_, el) => $(el).text())
+          .get(),
+      ).toEqual([
+        "Boards reporting2 of 3",
+        "Openings scanned12",
+        "Roles reviewed3",
+        "Shortlisted1",
+      ]);
+      expect(scan.find(".agency-scan-issues").text()).toContain(
+        "1 board unavailable · 2 postings unread · 1 CV evaluation failed",
+      );
+      expect(scan.find("details").is("[open]")).toBe(false);
+      expect(scan.find("details summary").text()).toBe("Openings by agency");
+      expect(
+        scan
+          .find("tbody tr")
+          .map((_, el) => $(el).text())
+          .get(),
+      ).toEqual([
+        "Agency One12 · 2 unread",
+        "Empty board0",
+        "Offline boardUnavailable",
+      ]);
+      expect(scan.find("details").text()).toContain(
+        "7 matched your target titles · 5 eligible for CV evaluation",
+      );
+      expect(scan.find("details").text()).toContain(
+        "2 hiring-location conflicts · 1 pay conflict. A role can have both.",
+      );
+      expect(scan.find("details").text()).toContain(
+        "1 role had no identified required qualifications to score.",
+      );
+    }
+    expect(screens[0](".agency-scan h2").text()).toBe("Last agency scan");
+    expect(screens[0](".agency-shortlist-heading").text()).toContain("1 role");
+    expect(screens[0]("progress")).toHaveLength(1);
+  });
+
+  it("keeps published shortlist size distinct from tracked roles and the current results", () => {
+    const tracked = {
+      ...agencyJob,
+      application: applicationProgressFor(agencyJob, "saved"),
+    };
+    const workspace = data([tracked], { runs: [finished] });
+    const $ = render("#jobs?category=agencies", workspace);
+    expect($(".agency-scan-totals").text()).toContain("Shortlisted1");
+    expect($(".agency-shortlist-heading")).toHaveLength(0);
+    expect($(".job-browse-row")).toHaveLength(0);
+  });
+
+  it("only reports recorded metrics for old scans, and does not infer the final size on a partial or failed run", () => {
+    const { agencyScan: _scan, ...legacy } = scanSummary;
+    for (const status of ["success", "partial", "failed"] as const) {
+      const historical: Run = {
+        ...run("agencies", status === "failed" ? "failed" : "completed"),
+        outcome: status === "partial" ? "partial" : undefined,
+        summary: {
+          ...legacy,
+          sourcesFailed: status === "success" ? 0 : 1,
+          evaluationFailures: 0,
+          existingOpportunities: 2,
+        },
+      };
+      const $ = render(
+        "#jobs?category=agencies",
+        data([], { runs: [historical] }),
+      );
+      const scan = $(".agency-scan");
+      expect(scan.text()).toContain("Roles reviewed3");
+      expect(scan.text()).not.toContain(
+        "identified required qualifications to score",
+      );
+      expect(scan.text()).not.toContain("Openings scanned");
+      expect(scan.find("table")).toHaveLength(0);
+      if (status === "success") expect(scan.text()).toContain("Shortlisted3");
+      else expect(scan.text()).not.toContain("Shortlisted");
+    }
+  });
+});
+
 describe("agency shortlist browser", () => {
   it("preserves server order and existing provider records, skipping expired, tracked and archived jobs", () => {
     const rows = Array.from({ length: 9 }, (_, i) => ({
@@ -307,8 +433,8 @@ describe("agency shortlist browser", () => {
     const partialText = render(
       "#jobs?category=agencies",
       partial,
-    )(".agency-search-notice").text();
-    expect(partialText).toContain("CV matching could not finish for 2 roles.");
+    )(".agency-scan-issues").text();
+    expect(partialText).toContain("2 CV evaluations failed");
     expect(partialText).not.toContain("unavailable");
   });
 

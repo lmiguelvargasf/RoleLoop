@@ -43,9 +43,9 @@ export async function readAgencyShortlist(
     : undefined;
 }
 
-function jobLink(job: Opportunity): string {
+function cleanJobUrl(link: string): string {
   try {
-    const url = new URL(job.url);
+    const url = new URL(link);
     if (["jobs.ashbyhq.com", "jobs.lever.co"].includes(url.hostname)) {
       // A public requisition and its application form identify the same job.
       url.pathname = url.pathname.replace(
@@ -62,7 +62,7 @@ function jobLink(job: Opportunity): string {
 }
 
 function listingKeys(job: Opportunity): string[] {
-  return [job.sourceKey, jobLink(job), similarJobKey(job)].filter(Boolean);
+  return [job.sourceKey, cleanJobUrl(job.url), similarJobKey(job)].filter(Boolean);
 }
 
 function trackedOrArchivedKeys(jobs: Opportunity[]) {
@@ -155,6 +155,22 @@ export async function searchAgencyRoles(
     boards.filter((board) => board.error).map((board) => board.agencyId),
   );
   summary.sourcesFailed = failedBoards.size;
+  const unreadListings = new Set(
+    boards.flatMap((board) => (board.unreadUrls ?? []).map(cleanJobUrl)).filter(Boolean),
+  );
+  const conflicts = { hiringLocation: 0, salary: 0 };
+  const scan: NonNullable<typeof summary.agencyScan> = {
+    boards: boards.map((board) => ({
+      id: board.agencyId,
+      name: board.label,
+      ...(board.error ? {} : { openings: board.jobs.length }),
+      ...(board.unreadUrls?.length ? { unread: board.unreadUrls.length } : {}),
+    })),
+    titleMatches: 0,
+    eligible: 0,
+    conflicts,
+  };
+  summary.agencyScan = scan;
   for (const board of boards) {
     const issue = board.error || board.warning;
     if (issue)
@@ -179,18 +195,17 @@ export async function searchAgencyRoles(
   );
   const byUrl = new Map(
     saved
-      .filter((job) => job.kind === "job" && jobLink(job))
-      .map((job) => [jobLink(job), job]),
+      .filter((job) => job.kind === "job" && cleanJobUrl(job.url))
+      .map((job) => [cleanJobUrl(job.url), job]),
   );
   const skipped = trackedOrArchivedKeys(saved);
   const candidates: Opportunity[] = [];
   const seen = new Set<string>();
   for (const board of boards) {
     for (const listing of board.jobs) {
-      if (!available(listing) || !listing.agency) continue;
+      if (!listing.agency) continue;
       const existing =
-        bySource.get(listing.sourceKey) ?? byUrl.get(jobLink(listing));
-      if (existing && !available(existing)) continue;
+        bySource.get(listing.sourceKey) ?? byUrl.get(cleanJobUrl(listing.url));
       const retainedClient =
         board.agencyId === "silver-dev" &&
         board.warning &&
@@ -207,6 +222,8 @@ export async function searchAgencyRoles(
         : listing;
       if (!matchesTargetRole(opening.title, preferences.roles, opening.company))
         continue;
+      scan.titleMatches++;
+      if (!available(opening) || (existing && !available(existing))) continue;
       const keys = listingKeys(opening);
       if (keys.some((key) => skipped.has(key) || seen.has(key))) continue;
       // A feed can link to the original ATS posting. Keep its source and identity.
@@ -225,12 +242,18 @@ export async function searchAgencyRoles(
             }
           : { ...opening, id: existing?.id ?? opening.id };
       const assessment = assessOpportunity(job, profile, preferences);
-      if (assessment.blockers.length) continue;
+      if (assessment.blockers.length) {
+        if (assessment.geography?.status === "excluded") conflicts.hiringLocation++;
+        if (assessment.blockers.some((reason) => /\bsalar(?:y|ies)\b/i.test(reason)))
+          conflicts.salary++;
+        continue;
+      }
       keys.forEach((key) => seen.add(key));
       candidates.push({ ...job, assessment });
     }
   }
 
+  scan.eligible = candidates.length;
   const now = new Date();
   const ranked = orderOpportunities(
     candidates,
@@ -313,6 +336,10 @@ export async function searchAgencyRoles(
     );
   }
   summary.evaluated = evaluated.length;
+  const withoutRequirements = evaluated.filter(
+    (job) => !job.requirements.some((item) => item.essential),
+  ).length;
+  if (withoutRequirements) scan.withoutRequirements = withoutRequirements;
   await checkPreferences();
   await progress(85, "Saving the best matching agency roles");
   const selected: string[] = [];
@@ -371,13 +398,14 @@ export async function searchAgencyRoles(
   // Interrupted searches cannot erase the last published shortlist. On a
   // partial scan, retain eligible prior rows only for the unavailable source
   // or evaluation. Healthy boards can legitimately return no matches.
-  const partial = !!(summary.sourcesFailed || summary.evaluationFailures);
+  const partial = !!(summary.sourcesFailed || summary.evaluationFailures || unreadListings.size);
   const previousToKeep = partial
     ? (previousIds ?? []).filter((id) => {
         const job = savedById.get(id);
         return (
           job?.agency &&
           (failedBoards.has(job.agency.id) ||
+            unreadListings.has(cleanJobUrl(job.url)) ||
             listingKeys(job).some((key) => failedKeys.has(key)))
         );
       })
@@ -389,6 +417,7 @@ export async function searchAgencyRoles(
   );
   await store.setRuntime("agency-fit-cache", { entries: nextFits });
   await store.setRuntime(shortlistKey, { ids });
+  scan.shortlisted = ids.length;
   run.outcome = partial ? "partial" : "success";
   const retained = ids.filter((id) => !selected.includes(id)).length;
   const result = ids.length

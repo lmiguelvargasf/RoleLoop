@@ -404,6 +404,14 @@ export interface Run {
     draftsCreated: number;
     sourcesChecked: number;
     sourcesFailed: number;
+    agencyScan?: {
+      boards: { id: string; name: string; openings?: number; unread?: number }[];
+      titleMatches: number;
+      eligible: number;
+      conflicts?: { hiringLocation: number; salary: number };
+      withoutRequirements?: number;
+      shortlisted?: number;
+    };
     companiesConnected: number;
     draftFailures: number;
     evaluationFailures?: number;

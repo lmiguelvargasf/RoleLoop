@@ -1,0 +1,80 @@
+.agency-scan {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+}
+.agency-scan > header,
+.agency-scan-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 20px;
+}
+.agency-scan > header :is(h2, h4) {
+  margin: 0;
+  font-size: 14px;
+}
+.agency-scan time,
+.agency-scan-legacy,
+.agency-scan-breakdown {
+  color: #53677a;
+  font-size: 12px;
+}
+.agency-scan-totals {
+  gap: 8px 22px;
+  margin: 10px 0;
+}
+.agency-scan-totals div {
+  display: flex;
+  flex-flow: column-reverse;
+  align-items: flex-start;
+}
+.agency-scan-totals dt {
+  color: #53677a;
+  font-size: 11px;
+}
+.agency-scan-totals dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.agency-scan summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+}
+.agency-scan-breakdown,
+.agency-scan table {
+  margin-top: 10px;
+}
+.agency-scan table {
+  width: 100%;
+  max-width: 42rem;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.agency-scan :is(th, td) {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.agency-scan tbody th {
+  font-weight: 400;
+}
+.agency-scan th:last-child,
+.agency-scan td {
+  text-align: right;
+}
+.agency-scan-issues {
+  margin: 0 0 8px;
+  color: var(--warning);
+  font-size: 12px;
+}
+.activity-entry .agency-scan {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
