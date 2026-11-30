@@ -96,6 +96,8 @@ help avoid applying twice while preserving distinct requisition IDs.
 
 **Search jobs** is the entry point for finding roles. Enable **Check for new opportunities automatically** in **Search preferences** to run searches on a schedule. Jobs are discovered and evaluated against your preferences and resume; no manual job entry is needed.
 
+In **Job opportunities → Recruiting agencies**, browse LATAM recruiters by their hiring model and open agency job boards or candidate applications. Apply on the agency's website. Scheduled searches use the configured job boards and feeds.
+
 Before saving new jobs, discovery skips explicit conflicts with your remote hiring eligibility, employer country, salary policy, posting-date window or application deadline. Missing or uncertain facts remain available for review. Previously saved jobs continue to refresh so application history and corrected source details remain available. Jobs can still move outside your criteria as they age or your preferences change.
 
 **Target company countries** accepts multiple countries separated by commas, such as `Netherlands, Germany, United States`. Jobs and startups can match any listed headquarters country; leave the field blank to include all countries. Existing single-country preferences still work. **Working country** remains separate and determines remote hiring eligibility.

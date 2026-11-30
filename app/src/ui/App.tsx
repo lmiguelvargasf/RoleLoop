@@ -55,6 +55,7 @@ import {
   type OpportunityView,
 } from "../shared/opportunity-views";
 import { OpportunityFilters } from "./OpportunityFilters";
+import { RecruitingAgencies } from "./RecruitingAgencies";
 import { StartupProspectFilters } from "./StartupProspectFilters";
 import {
   startupMatchesQuery,
@@ -114,7 +115,11 @@ import { ActivityPage } from "./ActivityPage";
 import { TodayPage } from "./TodayPage";
 import { similarJobKey } from "../shared/today";
 import { jobEngagement } from "../shared/job-engagement";
-import { routeOpportunity, routePage } from "./navigation";
+import {
+  isRecruitingAgenciesRoute,
+  routeOpportunity,
+  routePage,
+} from "./navigation";
 import { WorkspaceStatus, serverUnavailable } from "./WorkspaceStatus";
 import {
   industryPriorityBoost,
@@ -597,11 +602,15 @@ function Opportunities({
     [selected, setSelected] = useState<string | null>(() =>
       routeOpportunity(location.hash),
     );
+  const [showAgencies, setShowAgencies] = useState(() =>
+    isRecruitingAgenciesRoute(location.hash),
+  );
   useEffect(() => {
     const selectFromLink = () => {
+      setShowAgencies(isRecruitingAgenciesRoute(location.hash));
       const id = routeOpportunity(location.hash);
-      if (!id) return;
       setSelected(id);
+      if (!id) return;
       setQuery("");
       setSourceFilter("all");
       setEngagement("all");
@@ -1211,7 +1220,7 @@ function Opportunities({
         )}
       </section>
     );
-  return (
+  const renderPage = (content: ReactNode) => (
     <section
       className={`page opportunities-page ${kind === "startup" ? "startup-prospects-page" : "job-opportunities-page"}`}
       aria-labelledby="opportunities-title"
@@ -1222,26 +1231,49 @@ function Opportunities({
             {kind === "job" ? "Job opportunities" : "Startup prospects"}
           </h1>
           <p>
-            {kind === "job"
-              ? "Find promising roles. Jobs you add to Applications move out of this list."
-              : "Discover companies and add the ones you want to contact to Startup outreach."}
+            {kind === "startup"
+              ? "Discover companies and add the ones you want to contact to Startup outreach."
+              : showAgencies
+                ? "Find recruiters that place Latin American engineers with U.S. companies."
+                : "Find promising roles. Jobs you add to Applications move out of this list."}
           </p>
         </div>
-        <div className="button-row">
-          <button
-            className="button primary"
-            disabled={busy || searching || !canSearch}
-            onClick={() => void search()}
-          >
-            {searching ? (
-              <LoaderCircle size={16} className="spin" />
-            ) : (
-              <Search size={16} />
-            )}
-            {searching ? "Searching…" : searchLabel}
-          </button>
-        </div>
+        {!showAgencies && (
+          <div className="button-row">
+            <button
+              className="button primary"
+              disabled={busy || searching || !canSearch}
+              onClick={() => void search()}
+            >
+              {searching ? (
+                <LoaderCircle size={16} className="spin" />
+              ) : (
+                <Search size={16} />
+              )}
+              {searching ? "Searching…" : searchLabel}
+            </button>
+          </div>
+        )}
       </header>
+      {kind === "job" && (
+        <nav className="job-categories" aria-label="Job opportunity categories">
+          <a href="#jobs" aria-current={!showAgencies ? "page" : undefined}>
+            Job listings
+          </a>
+          <a
+            href="#jobs?category=agencies"
+            aria-current={showAgencies ? "page" : undefined}
+          >
+            Recruiting agencies
+          </a>
+        </nav>
+      )}
+      {content}
+    </section>
+  );
+  if (showAgencies) return renderPage(<RecruitingAgencies />);
+  return renderPage(
+    <>
       {kind === "job" && !canSearch && (
         <p className="search-setup-note">
           Set your target roles and working country, and turn on automatic
@@ -1678,7 +1710,7 @@ function Opportunities({
           </Modal>
         )}
       </div>
-    </section>
+    </>
   );
 }
 

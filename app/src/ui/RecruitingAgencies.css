@@ -1,0 +1,78 @@
+.job-opportunities-page .page-heading {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.job-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.job-categories a {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+  color: #53677a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.job-categories a:hover,
+.job-categories a[aria-current="page"] {
+  color: var(--accent);
+}
+
+.job-categories a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+}
+
+.recruiting-agencies {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recruiting-agency {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.recruiting-agency h2 {
+  font-size: 16px;
+}
+
+.recruiting-agency p {
+  color: #53677a;
+  font-size: 13px;
+}
+
+.recruiting-agency .recruiting-agency-model {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.recruiting-agency-actions {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+@media (max-width: 600px) {
+  .recruiting-agencies {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
