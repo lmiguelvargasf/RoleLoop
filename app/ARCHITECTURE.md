@@ -188,7 +188,7 @@ flowchart TD
     R --> S[Validate evidence IDs and completeness<br/>Retain required vs preferred distinction]
     S --> T[Compute fit and retain unresolved facts<br/>AI cannot override policy or geography]
     Q --> T
-    T --> U[Recommended: rank all saved jobs<br/>Practical fit first; uncertainty lowers priority<br/>Show 10 with fit reason and main question]
+    T --> U[Group recommended jobs by readiness<br/>Ready to pursue, then Needs verification<br/>Rank within each group and show the main check]
     U --> X[Keep saved for review]
     X -->|Add to applications| V[To apply]
     V -->|Prepare application| W[Recheck fit and prepare documents<br/>Review before submitting manually]

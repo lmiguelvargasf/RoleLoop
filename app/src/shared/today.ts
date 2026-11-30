@@ -1,4 +1,5 @@
 import { applicationColumn } from "./application-board.js";
+import { recommendationForJob } from "./job-recommendations.js";
 import { opportunityMatchesView } from "./opportunity-views.js";
 import { outreachColumn } from "./outreach-board.js";
 import type { Opportunity, Preferences } from "./types.js";
@@ -195,7 +196,7 @@ export function postingRecency(
   };
 }
 
-/** Prioritize posting-age bands, preserving production fit order within each. */
+/** Show ready jobs first, then prioritize recent postings within each group. */
 export function nextRecommendedJobs(
   rankedOpportunities: Opportunity[],
   preferences: Preferences,
@@ -213,12 +214,15 @@ export function nextRecommendedJobs(
     .filter(
       (op) =>
         op.kind === "job" &&
-        opportunityMatchesView(op, preferences, "recommended"),
+        opportunityMatchesView(op, preferences, "all"),
     )
-    .map((op, index) => ({ op, index, band: postingRecency(op, now).band }))
+    .map((op) => ({ op, group: recommendationForJob(op, preferences).group }))
+    .filter(({ group }) => group !== null)
+    .map(({ op, group }) => ({ op, group, band: postingRecency(op, now).band }))
     .sort((a, b) => {
+      if (a.group !== b.group) return a.group === "ready" ? -1 : 1;
       const priority = { recent: 0, two_weeks: 1, older: 2, unknown: 3 };
-      return priority[a.band] - priority[b.band] || a.index - b.index;
+      return priority[a.band] - priority[b.band];
     })
     .map(({ op }) => op)
     .filter((op) => {

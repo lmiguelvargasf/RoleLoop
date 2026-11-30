@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -48,13 +49,13 @@ import type {
 } from "../shared/types";
 import { api, date, downloadFile, safeUrl, write } from "./api";
 import { formatOpportunitySalary as salary } from "../shared/salary";
-import { jobLocationStatus } from "../shared/job-matches";
 import { recommendationForJob } from "../shared/job-recommendations";
 import {
   opportunityMatchesView,
   type OpportunityView,
 } from "../shared/opportunity-views";
 import { OpportunityFilters } from "./OpportunityFilters";
+import { OpportunityListingRows } from "./OpportunityListingRows";
 import { RecruitingAgencies } from "./RecruitingAgencies";
 import { StartupProspectFilters } from "./StartupProspectFilters";
 import {
@@ -596,9 +597,7 @@ function Opportunities({
           ? "recommended"
           : "explore";
     }),
-    [visibleCount, setVisibleCount] = useState(() =>
-      routeOpportunity(location.hash) || kind === "startup" ? 50 : 10,
-    ),
+    [visibleCount, setVisibleCount] = useState(50),
     [checked, setChecked] = useState<Set<string>>(new Set()),
     [selected, setSelected] = useState<string | null>(() =>
       routeOpportunity(location.hash),
@@ -628,28 +627,43 @@ function Opportunities({
   }, [data.opportunities]);
   const changeView = (next: string) => {
     setStage(next);
-    setVisibleCount(next === "recommended" ? 10 : 50);
+    setVisibleCount(50);
     setChecked(new Set());
     setSelected(null);
   };
-  const all = data.opportunities.filter((o) => o.kind === kind),
-    list = all.filter((o) =>
+  const all = useMemo(
+    () => data.opportunities.filter((o) => o.kind === kind),
+    [data.opportunities, kind],
+  );
+  const recommendations = useMemo(
+    () => new Map(
       kind === "job"
-        ? opportunityMatchesView(
-            o,
-            data.preferences,
-            stage as OpportunityView,
-          ) &&
-          jobMatchesSource(o, data.sources, sourceFilter) &&
-          (engagement === "all" ||
-            (engagement === "flexible"
-              ? ["contract", "part_time"].includes(jobEngagement(o).kind)
-              : jobEngagement(o).kind === engagement)) &&
-          opportunityMatchesQuery(o, query)
-        : startupMatchesView(o, stage as StartupView) &&
-          startupMatchesSource(o, startupSource) &&
-          startupMatchesQuery(o, query),
-    );
+        ? all.map((opportunity) => [
+            opportunity.id,
+            recommendationForJob(opportunity, data.preferences),
+          ])
+        : [],
+    ),
+    [all, kind, data.preferences],
+  );
+  const list = all.filter((o) =>
+    kind === "job"
+      ? opportunityMatchesView(
+          o,
+          data.preferences,
+          stage as OpportunityView,
+          recommendations.get(o.id),
+        ) &&
+        jobMatchesSource(o, data.sources, sourceFilter) &&
+        (engagement === "all" ||
+          (engagement === "flexible"
+            ? ["contract", "part_time"].includes(jobEngagement(o).kind)
+            : jobEngagement(o).kind === engagement)) &&
+        opportunityMatchesQuery(o, query)
+      : startupMatchesView(o, stage as StartupView) &&
+        startupMatchesSource(o, startupSource) &&
+        startupMatchesQuery(o, query),
+  );
   const hasQuery = Boolean(query.trim());
   const hasStartupFilter = hasQuery || startupSource !== "all";
   const hasSourceFilter =
@@ -675,20 +689,15 @@ function Opportunities({
     stage !== "archived" &&
     !hasActive &&
     all.some((opportunity) => applicationColumn(opportunity) !== null);
-  const visibleList = list.slice(0, visibleCount);
+  const groupedRecommendations = kind === "job" && stage === "recommended";
+  const visibleList = groupedRecommendations
+    ? list
+    : list.slice(0, visibleCount);
   const similarCounts = new Map<string, number>();
   for (const opportunity of all.filter((op) => op.stage !== "archived")) {
     const key = similarJobKey(opportunity);
     similarCounts.set(key, (similarCounts.get(key) || 0) + 1);
   }
-  const recommendations = new Map(
-    kind === "job"
-      ? all.map((opportunity) => [
-          opportunity.id,
-          recommendationForJob(opportunity, data.preferences),
-        ])
-      : [],
-  );
   const chosen = (
     board
       ? all.filter((o) =>
@@ -1314,13 +1323,13 @@ function Opportunities({
               engagement={engagement}
               onEngagementChange={(value) => {
                 setEngagement(value);
-                setVisibleCount(stage === "recommended" ? 10 : 50);
+                setVisibleCount(50);
                 setChecked(new Set());
                 setSelected(null);
               }}
               onSourceChange={(source) => {
                 setSourceFilter(source);
-                setVisibleCount(stage === "recommended" ? 10 : 50);
+                setVisibleCount(50);
                 setChecked(new Set());
                 setSelected(null);
               }}
@@ -1354,7 +1363,7 @@ function Opportunities({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setVisibleCount(stage === "recommended" ? 10 : 50);
+                setVisibleCount(50);
                 setChecked(new Set());
                 setSelected(null);
               }}
@@ -1407,8 +1416,17 @@ function Opportunities({
         className={`opportunity-workspace job-browser ${kind === "startup" ? "startup-browser" : ""}`}
       >
         <div className="opportunity-list">
-          {list.length ? (
-            visibleList.map((o) => (
+          <OpportunityListingRows
+            key={
+              groupedRecommendations
+                ? JSON.stringify([query, sourceFilter, engagement])
+                : stage
+            }
+            items={visibleList}
+            recommendations={recommendations}
+            grouped={groupedRecommendations}
+          >
+            {(o, fit) => (
               <div key={o.id} className="job-browse-row">
                 {
                   <label className="job-select">
@@ -1464,7 +1482,7 @@ function Opportunities({
                           {o.isDemo && <span className="demo-tag">SAMPLE</span>}
                         </span>
                         <strong>{o.title}</strong>
-                        <JobPriorityBadge fit={recommendations.get(o.id)} />
+                        <JobPriorityBadge fit={fit} />
                       </>
                     )}
                     {kind === "job" &&
@@ -1531,21 +1549,16 @@ function Opportunities({
                       )}
                     {kind === "job" && stage === "recommended" && (
                       <span className="job-fit-explanation">
-                        <span>{recommendations.get(o.id)?.reason}</span>
-                        {recommendations.get(o.id)?.question && (
+                        <span>{fit?.reason}</span>
+                        {fit?.group === "verify" && (
                           <span className="job-fit-question">
-                            {recommendations.get(o.id)?.question}
+                            Next check · {fit.question}
                           </span>
                         )}
                       </span>
                     )}
                   </span>
                   <span className="opportunity-trailing">
-                    {kind === "job" && stage === "recommended" && (
-                      <span className="job-next-action">
-                        {jobNextAction(o, data.preferences)}
-                      </span>
-                    )}
                     {(kind === "job"
                       ? stage !== "recommended"
                       : o.stage === "archived") && (
@@ -1565,16 +1578,16 @@ function Opportunities({
                         className="startup-row-arrow"
                         aria-hidden="true"
                       />
-                    ) : recommendations.get(o.id)?.score == null ? (
+                    ) : fit?.score == null ? (
                       <span className="fit-evaluation-label">
-                        {recommendations.get(o.id)?.fitLabel}
+                        {fit?.fitLabel}
                       </span>
                     ) : (
                       <span
                         className={`score ${o.assessment?.recommendation === "ready" ? "good" : ""}`}
                       >
                         {o.assessment
-                          ? `${Math.round(recommendations.get(o.id)!.score!)}%`
+                          ? `${Math.round(fit.score)}%`
                           : "—"}
                         <small>required match</small>
                       </span>
@@ -1582,8 +1595,9 @@ function Opportunities({
                   </span>
                 </button>
               </div>
-            ))
-          ) : kind === "startup" ? (
+            )}
+          </OpportunityListingRows>
+          {!list.length && (kind === "startup" ? (
             <Empty
               icon={
                 searching ? (
@@ -1680,7 +1694,7 @@ function Opportunities({
                       setChecked(new Set());
                       setSourceFilter("all");
                       setEngagement("all");
-                      setVisibleCount(stage === "recommended" ? 10 : 50);
+                      setVisibleCount(50);
                     } else if (applicationsOnly) navigate("applications");
                     else changeView("all");
                   }}
@@ -1694,23 +1708,14 @@ function Opportunities({
                 </button>
               )}
             </Empty>
-          )}
+          ))}
           {visibleList.length < list.length && (
             <div className="job-list-more">
               <button
                 className="button secondary"
-                onClick={() =>
-                  setVisibleCount(
-                    (count) => count + (stage === "recommended" ? 10 : 50),
-                  )
-                }
+                onClick={() => setVisibleCount((count) => count + 50)}
               >
-                Show{" "}
-                {Math.min(
-                  stage === "recommended" ? 10 : 50,
-                  list.length - visibleList.length,
-                )}{" "}
-                more
+                Show {Math.min(50, list.length - visibleList.length)} more
               </button>
             </div>
           )}
@@ -1726,22 +1731,6 @@ function Opportunities({
       </div>
     </>
   );
-}
-
-function jobNextAction(o: Opportunity, preferences: Preferences) {
-  if (o.salaryMin !== null || o.salaryMax !== null) return salary(o);
-  if (jobLocationStatus(o, preferences) !== "eligible")
-    return "Confirm hiring country";
-  if (
-    o.assessment?.unknowns.some((item) =>
-      /salary|compensation|pay-period/i.test(item),
-    )
-  )
-    return "Confirm compensation";
-  const fit = recommendationForJob(o, preferences);
-  if (o.assessment?.unknowns.length || fit.question || fit.score === null)
-    return "Review remaining checks";
-  return "Ready to apply";
 }
 
 function NoticeList({

@@ -156,7 +156,7 @@ describe("job priority", () => {
     expect(candidate.result().priority).toBeNull();
   });
 
-  it("orders recommended jobs by priority ahead of ordinary fit order", () => {
+  it("orders ready jobs before market-priority jobs needing verification and keeps priority within each group", () => {
     const ordinary = setup({ id: "a-ordinary" });
     assessSemanticFit(ordinary);
     const highPriority = setup({
@@ -165,6 +165,7 @@ describe("job priority", () => {
     });
     const dream = setup({ id: "c-dream", salaryMin: 120000 });
     assessSemanticFit(dream);
+    const ordinaryVerify = setup({ id: "a-ordinary-verify" });
     const outsideTarget = setup({ id: "d-outside-target", title: "Civil Engineer" });
     const excluded = setup({
       id: "e-excluded-market",
@@ -175,17 +176,105 @@ describe("job priority", () => {
 
     expect(
       orderOpportunities(
-        [ordinary.job, highPriority.job, dream.job, excluded.job, outsideTarget.job],
+        [ordinary.job, highPriority.job, dream.job, excluded.job, outsideTarget.job, ordinaryVerify.job],
         dream.workspace.preferences,
         now,
       ).map((opportunity) => opportunity.id),
     ).toEqual([
       "c-dream",
-      "b-market",
       "a-ordinary",
+      "b-market",
+      "a-ordinary-verify",
       "d-outside-target",
       "e-excluded-market",
     ]);
+  });
+});
+
+describe("recommendation groups", () => {
+  it("keeps a complete, evidenced fit ready even when only a nonbinding date is unknown", () => {
+    const candidate = setup({ publishedAt: null });
+    assessSemanticFit(candidate);
+    expect(candidate.job.assessment!.recommendation).toBe("review");
+    expect(candidate.result()).toMatchObject({ group: "ready", question: undefined });
+
+    candidate.workspace.preferences.dateMode = "strict";
+    expect(candidate.result()).toMatchObject({
+      group: "verify", question: expect.stringContaining("original posting date"),
+    });
+  });
+
+  it.each([
+    [{ salaryMin: null, salaryMax: null }, /salary/i],
+    [{ companyCountry: "Unknown" }, /employer.*target countries/i],
+    [{ sourceTimezoneRestrictions: [-6] }, /UTC offset at your work location/i],
+    [{ description: "Fully remote worldwide. Base salary is for U.S. candidates." }, /salary range available in Ecuador/i],
+    [{ description: "Fully remote worldwide. Starting salary is $120,000 depending on experience and subject to market rate adjustment." }, /salary range available in Ecuador/i],
+    [{ description: "Fully remote worldwide. You must overlap with US business hours." }, /hours or time.zone overlap/i],
+    [{ requirementsTruncated: true }, /full posting/i],
+  ] satisfies [Partial<Opportunity>, RegExp][])("gives a specific check for a material unknown: %j", (patch, question) => {
+    const candidate = setup(patch);
+    assessSemanticFit(candidate);
+    expect(candidate.result()).toMatchObject({ group: "verify", question: expect.stringMatching(question) });
+  });
+
+  it("keeps experience-based pay ready when the range applies and no local adjustment is stated", () => {
+    const candidate = setup({ description: "Fully remote worldwide. Starting salary depends on experience." });
+    assessSemanticFit(candidate);
+    expect(candidate.result().group).toBe("ready");
+  });
+
+  it("respects the working country for U.S.-specific pay and preserves the existing badge rule", () => {
+    const candidate = setup({
+      description: "Fully remote worldwide. Base salary is for U.S. candidates.",
+      salaryMin: 120000,
+    });
+    candidate.workspace.preferences.country = "United States";
+    assessSemanticFit(candidate);
+    expect(candidate.result()).toMatchObject({ group: "ready", priority: null });
+  });
+
+  it("uses current salary and employer-country policies with older checks", () => {
+    const candidate = setup({ salaryMin: null, salaryMax: null, companyCountry: "Unknown" });
+    assessSemanticFit(candidate);
+    candidate.job.assessment!.unknowns = [];
+    expect(candidate.result().group).toBe("verify");
+    candidate.workspace.preferences.missingSalary = "exclude";
+    expect(candidate.result().group).toBeNull();
+    const employer = setup({ companyCountry: "Unknown" });
+    assessSemanticFit(employer);
+    employer.job.assessment!.unknowns = [];
+    expect(employer.result().question).toMatch(/target countries/i);
+    employer.workspace.preferences.companyCountry = "";
+    expect(employer.result().group).toBe("ready");
+  });
+
+  it("requires support for each essential, while preferred gaps leave the role ready", () => {
+    const candidate = setup();
+    assessSemanticFit(candidate);
+    const matches = candidate.job.assessment!.matches;
+    matches.find((match) => !match.essential)!.status = "missing";
+    expect(candidate.result().group).toBe("ready");
+    const required = matches.find((match) => match.essential)!;
+    required.status = "partial";
+    expect(candidate.result()).toMatchObject({
+      group: "verify", question: expect.stringContaining(required.requirement),
+    });
+    required.status = "matched";
+    required.evidenceIds = [];
+    expect(candidate.result().group).toBe("verify");
+  });
+
+  it("keeps old or failed assessments out of the ready group", () => {
+    const candidate = setup();
+    expect(candidate.result().group).toBe("verify");
+    assessSemanticFit(candidate);
+    candidate.job.assessment!.fitEvaluation!.failureReason = "Evaluation timed out.";
+    expect(candidate.result()).toMatchObject({ group: "verify", question: expect.stringMatching(/retry/i) });
+    candidate.job.assessment!.fitEvaluation = undefined;
+    expect(candidate.result().group).toBeNull();
+    expect(setup({ title: "Civil Engineer" }).result().group).toBeNull();
+    expect(setup({ stage: "archived" }).result().group).toBeNull();
   });
 });
 

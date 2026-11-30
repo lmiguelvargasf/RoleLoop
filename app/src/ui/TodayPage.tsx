@@ -222,9 +222,7 @@ export function TodayPage({
                       )}
                     </p>
                     <div className="today-job-notes">
-                      {Boolean(
-                        fit.question || opportunity.assessment?.unknowns.length,
-                      ) && <span>Details to confirm</span>}
+                      {fit.group === "verify" && <span>{fit.question}</span>}
                       {sourceUrl && (
                         <a
                           href={sourceUrl}

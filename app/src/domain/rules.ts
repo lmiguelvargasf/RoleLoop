@@ -6,6 +6,7 @@ import {
   credentialCondition,
   JOB_RECOMMENDATION_RULES_VERSION,
   recommendationForJob,
+  unknownCompanyCountry,
 } from "../shared/job-recommendations.js";
 import { assessGeography, normalizeCountry } from "./geography.js";
 import {
@@ -167,11 +168,6 @@ export function listedClaimExplanation(
     ? "Some requested skills are only listed in the CV; supporting examples are missing."
     : null;
 }
-const unknown = (s: string) =>
-  !s.trim() ||
-  ["unknown", "unspecified", "not specified", "to confirm"].includes(
-    s.trim().toLowerCase(),
-  );
 export function localDay(date: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     year: "numeric",
@@ -243,6 +239,7 @@ export function orderOpportunities(
       if (a.job && b.job)
         return (
           Number(b.job.recommendable) - Number(a.job.recommendable) ||
+          Number(b.job.group === "ready") - Number(a.job.group === "ready") ||
           b.jobPriority - a.jobPriority ||
           b.job.rankScore - a.job.rankScore ||
           b.job.preferredScore - a.job.preferredScore ||
@@ -297,7 +294,7 @@ export function assessOpportunity(
     .split(/[,;\n]+/)
     .map((country) => country.trim())
     .filter(Boolean);
-  if (companyCountries.length && unknown(op.companyCountry))
+  if (companyCountries.length && unknownCompanyCountry(op.companyCountry))
     unknowns.push("Company headquarters country is not verified.");
   else if (
     companyCountries.length &&

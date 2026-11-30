@@ -7,11 +7,18 @@ import { matchesTargetRole } from "./discovery.js";
 import {
   employerMarketPriority,
   exceptionalPublishedSalary,
+  payLocationNeedsConfirmation,
   type JobPriority,
 } from "./job-priority.js";
 import type { Opportunity, Preferences } from "./types.js";
 
 export const JOB_RECOMMENDATION_RULES_VERSION = 16;
+
+export function unknownCompanyCountry(value: string): boolean {
+  return ["", "unknown", "unspecified", "not specified", "to confirm"].includes(
+    value.trim().toLowerCase(),
+  );
+}
 
 export function credentialCondition(text: string): {
   kind:
@@ -82,7 +89,7 @@ function currentGeography(
     return {
       status: saved.status,
       blockers: saved.status === "excluded" ? saved.reasons : [],
-      unknowns: saved.status === "review" ? saved.reasons : [],
+      unknowns: saved.status === "excluded" ? [] : saved.reasons,
     };
   const cached = geographyCache.get(opportunity);
   if (
@@ -108,8 +115,26 @@ function currentGeography(
   return value;
 }
 
+function geographyQuestion(geography: GeographyAssessment, workingCountry: string) {
+  const timezoneReason = /UTC offsets|time.zone|working hours/i;
+  const timezoneIssue = geography.unknowns.find((reason) => timezoneReason.test(reason));
+  if (
+    geography.status === "review" &&
+    (!timezoneIssue || geography.unknowns.some((reason) => !timezoneReason.test(reason)))
+  ) {
+    return workingCountry
+      ? `Confirm hiring from ${workingCountry}.`
+      : "Set your working country to check hiring eligibility.";
+  }
+  if (timezoneIssue?.includes("UTC offsets"))
+    return "Check that the UTC offset at your work location is on the employer’s list.";
+  if (timezoneIssue)
+    return "Confirm that you can work the hours or time-zone overlap the employer requires.";
+}
+
 export type JobRecommendation = JobPriority & {
   recommendable: boolean;
+  group: "ready" | "verify" | null;
   reason: string;
   question?: string;
   fitLabel: string;
@@ -133,6 +158,9 @@ export function requiredQualificationFit(
   const complete =
     quality?.status === "complete" &&
     quality.method === "semantic" &&
+    !quality.failureReason &&
+    quality.assessedRequired === required.length &&
+    quality.totalRequired === required.length &&
     !opportunity.descriptionTruncated &&
     !opportunity.requirementsTruncated &&
     required.length > 0;
@@ -167,6 +195,7 @@ export function recommendationForJob(
   const result: JobRecommendation = {
     ...marketPriority,
     recommendable: false,
+    group: null,
     reason:
       "Your experience has not been evaluated against the required qualifications.",
     fitLabel,
@@ -177,8 +206,11 @@ export function recommendationForJob(
   if (opportunity.kind !== "job") return result;
 
   const geography = currentGeography(opportunity, preferences);
+  const missingSalary = opportunity.salaryMin === null && opportunity.salaryMax === null;
+  const salaryExcluded = missingSalary && preferences.missingSalary === "exclude";
   if (
     geography.status === "excluded" ||
+    salaryExcluded ||
     assessment?.recommendation === "excluded" ||
     assessment?.blockers.length
   ) {
@@ -188,7 +220,7 @@ export function recommendationForJob(
       reason:
         geography.blockers[0] ||
         assessment?.blockers[0] ||
-        "Outside your current preferences.",
+        (salaryExcluded ? "Your salary policy excludes undisclosed pay." : "Outside your current preferences."),
       rankScore: -200,
     };
   }
@@ -282,13 +314,18 @@ export function recommendationForJob(
       unknown,
     ),
   );
-  const salaryQuestion = assessment.unknowns.find((unknown) =>
+  const salaryIssue = assessment.unknowns.find((unknown) =>
     /salary|compensation|pay-period/i.test(unknown),
   );
-  const countryQuestion =
-    geography.status === "review"
-      ? `Confirm hiring from ${preferences.country || "your working country"}.`
-      : undefined;
+  const workingCountry = preferences.country.trim() || "your working country";
+  const payVariesByLocation =
+    !missingSalary && payLocationNeedsConfirmation(opportunity.description, preferences.country);
+  const salaryQuestion = payVariesByLocation
+    ? `Confirm the salary range available in ${workingCountry}.`
+    : missingSalary
+      ? "Salary is undisclosed. Ask the employer for the range."
+      : salaryIssue;
+  const countryQuestion = geographyQuestion(geography, preferences.country.trim());
   const missingEssential =
     quality.assessedRequired === required.length
       ? required.find((requirement) =>
@@ -299,15 +336,34 @@ export function recommendationForJob(
           ),
         )
       : undefined;
+  // Complete semantic comparisons cover all required qualifications in order.
+  const unresolvedEssential = complete && required.find((_, index) =>
+    matches[index]?.status !== "matched" || !matches[index]?.evidenceIds.length,
+  );
   const experienceQuestion = missingEssential
     ? `Required experience not evidenced: ${missingEssential.text.replace(/[.!]$/, "")}.`
-    : undefined;
+    : unresolvedEssential
+      ? `Check your experience against this requirement: ${unresolvedEssential.text}`
+      : undefined;
+  const checkDate = preferences.dateMode === "strict" &&
+    (!opportunity.publishedAt || assessment.unknowns.some((unknown) =>
+      /posting date|publication timestamp/i.test(unknown),
+    ));
   const question =
     countryQuestion ||
     condition ||
     experienceQuestion ||
     salaryQuestion ||
-    assessment.unknowns.find((unknown) => /headquarters/i.test(unknown)) ||
+    (preferences.companyCountry.trim() &&
+      (assessment.unknowns.some((unknown) => /headquarters/i.test(unknown)) ||
+        unknownCompanyCountry(opportunity.companyCountry))
+      ? `Confirm the employer is based in one of your target countries (${preferences.companyCountry}).`
+      : undefined) ||
+    (checkDate ? "Confirm the original posting date falls within your search window." : undefined) ||
+    (opportunity.descriptionTruncated || opportunity.requirementsTruncated
+      ? "Check the full posting for requirements missing from the saved listing."
+      : undefined) ||
+    (quality.failureReason ? "Retry the fit evaluation to check the required experience." : undefined) ||
     (!complete
       ? quality.method === "skills"
         ? "Review the required experience; this comparison uses skill tags."
@@ -329,7 +385,7 @@ export function recommendationForJob(
     supported.length === required.length &&
     !quality.failureReason &&
     !condition &&
-    !salaryQuestion;
+    !salaryIssue;
   const exceptionalSalary = exceptionalFit
     ? exceptionalPublishedSalary(opportunity, preferences)
     : null;
@@ -364,6 +420,7 @@ export function recommendationForJob(
   return {
     ...priority,
     recommendable,
+    group: recommendable ? (question ? "verify" : "ready") : null,
     reason:
       summary && summary.length <= 350
         ? summary
@@ -375,9 +432,9 @@ export function recommendationForJob(
     score,
     rankScore:
       fit -
-      (countryQuestion ? 12 : 0) -
+      (geography.status === "review" ? 12 : 0) -
       (condition ? 6 : 0) -
-      (salaryQuestion ? 2 : 0) -
+      (salaryIssue ? 2 : 0) -
       (mandatoryGap ? 20 : 0),
     preferredScore,
   };

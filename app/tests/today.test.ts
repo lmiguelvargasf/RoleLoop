@@ -114,6 +114,36 @@ describe("Today action queue", () => {
 });
 
 describe("Today recommended shortlist", () => {
+  it("shows ready jobs before newer verification jobs and keeps only the ready copy of a posting", () => {
+    const { profile, preferences } = demoWorkspace();
+    const ready = {
+      ...base,
+      id: "ready",
+      publishedAt: "2026-10-20T12:00:00Z",
+    };
+    const verify = {
+      ...base,
+      id: "verify",
+      salaryMin: null,
+      salaryMax: null,
+    };
+    for (const opportunity of [ready, verify]) {
+      const { matches } = assessOpportunity(opportunity, profile, preferences, now);
+      opportunity.assessment = assessOpportunity(
+        opportunity,
+        profile,
+        preferences,
+        now,
+        matches,
+      );
+    }
+    const other = { ...verify, id: "other", company: "Another employer" };
+    expect(
+      nextRecommendedJobs([verify, other, ready], preferences, 2, now)
+        .map((opportunity) => opportunity.id),
+    ).toEqual(["ready", "other"]);
+  });
+
   it("prioritizes 0–7 and 8–14 day postings while keeping fit order inside each band", () => {
     vi.stubEnv("TZ", "America/Guayaquil");
     const workspace = demoWorkspace();

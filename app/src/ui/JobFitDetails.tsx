@@ -37,12 +37,16 @@ export function JobFitDetails({
   const blockers = [...new Set(assessment?.blockers ?? [])];
   if (assessment?.recommendation === "excluded" && blockers.length === 0)
     blockers.push("This job does not meet your saved search criteria.");
-  const questions = [...new Set(assessment?.unknowns ?? [])].filter(
+  const otherChecks = (assessment?.unknowns ?? []).filter(
     (question) =>
       !blockers.includes(question) &&
       // Source time-zone limits are already shown in the location summary.
       !question.includes("specific UTC offsets"),
   );
+  const nextCheck = fit?.group === "verify" ? fit.question : undefined;
+  const questions = [
+    ...new Set(nextCheck ? [nextCheck, ...otherChecks] : otherChecks),
+  ];
 
   function requirementMatch(requirement: Opportunity["requirements"][number]) {
     const method = assessment?.fitEvaluation?.method;

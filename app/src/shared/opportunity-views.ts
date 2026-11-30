@@ -1,5 +1,8 @@
 import { isTrackedApplication } from "./application-board.js";
-import { recommendationForJob } from "./job-recommendations.js";
+import {
+  recommendationForJob,
+  type JobRecommendation,
+} from "./job-recommendations.js";
 import type { Opportunity, Preferences } from "./types.js";
 
 export type OpportunityView = "recommended" | "all" | "archived";
@@ -24,6 +27,7 @@ export function opportunityMatchesView(
   opportunity: Opportunity,
   preferences: Preferences,
   view: OpportunityView,
+  fit?: JobRecommendation,
 ): boolean {
   const expired = isExpiredFeedListing(opportunity);
   if (view === "archived")
@@ -36,6 +40,6 @@ export function opportunityMatchesView(
   if (isTrackedApplication(opportunity)) return false;
 
   if (view === "recommended")
-    return recommendationForJob(opportunity, preferences).recommendable;
+    return (fit ?? recommendationForJob(opportunity, preferences)).recommendable;
   return view === "all";
 }

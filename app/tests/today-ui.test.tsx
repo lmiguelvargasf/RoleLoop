@@ -151,6 +151,29 @@ describe("Today interface", () => {
     expect(html).not.toContain("Your experience supports:");
   });
 
+  it("shows the specific hiring check on a suggested job", () => {
+    const { profile, preferences } = demoWorkspace();
+    const opportunity: Opportunity = {
+      ...demoOpportunities(now)[0],
+      location: "Remote",
+      remoteScope: "unknown",
+      description: "Build developer tools with TypeScript.",
+    };
+    const { matches } = assessOpportunity(opportunity, profile, preferences, now);
+    opportunity.assessment = assessOpportunity(
+      opportunity,
+      profile,
+      preferences,
+      now,
+      matches,
+    );
+    const html = renderToStaticMarkup(
+      <TodayPage {...props} data={data([opportunity])} />,
+    );
+    expect(html).toContain("Confirm hiring from Ecuador.");
+    expect(html).not.toContain("Details to confirm");
+  });
+
   it("shows both priority labels in the job sections", () => {
     const { profile, preferences } = demoWorkspace();
     const highPriority = demoOpportunities(now)[0];

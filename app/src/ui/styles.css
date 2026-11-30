@@ -42,13 +42,6 @@
   font-weight: 600;
   margin-bottom: 14px;
 }
-.job-next-action {
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  max-width: 220px;
-  text-align: right;
-}
 .job-similar-note {
   color: var(--muted);
   font-size: 11px;
@@ -4120,6 +4113,35 @@ summary.source-editor-top::before {
   padding: 20px;
   border-top: 1px solid var(--line);
 }
+.recommendation-section + .recommendation-section {
+  border-top: 1px solid var(--line);
+}
+.recommendation-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 20px;
+  background: #f7f9fb;
+}
+.recommendation-section h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.recommendation-section h2 button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+.recommendation-section button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
 .job-fit-explanation {
   display: flex;
   flex-direction: column;
@@ -4130,7 +4152,7 @@ summary.source-editor-top::before {
   line-height: 1.6;
 }
 .job-fit-question {
-  color: #8b744b;
+  color: #795c30;
 }
 .fit-evaluation-label {
   color: var(--muted);

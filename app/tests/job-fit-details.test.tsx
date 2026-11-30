@@ -7,6 +7,28 @@ import { JobFitDetails } from "../src/ui/JobFitDetails";
 import { demoOpportunities, demoWorkspace } from "./fixtures";
 
 describe("job fit details", () => {
+  it.each([true, false])(
+    "leads with the recommendation's next check (already saved: %s)",
+    (saved) => {
+      const workspace = demoWorkspace();
+      const job = demoOpportunities()[0];
+      job.assessment = assessOpportunity(job, workspace.profile, workspace.preferences);
+      const question = "Confirm the salary range for Ecuador.";
+      const otherCheck = "Company headquarters country is not verified.";
+      job.assessment.unknowns = saved ? [otherCheck, question] : [otherCheck];
+      const fit = {
+        ...recommendationForJob(job, workspace.preferences),
+        group: "verify" as const,
+        question,
+      };
+      const $ = load(renderToStaticMarkup(
+        <JobFitDetails opportunity={job} profile={workspace.profile} fit={fit} />,
+      ));
+      const checks = $(".job-fit-notice li").map((_, item) => $(item).text()).get();
+      expect(checks).toEqual([question, otherCheck]);
+    },
+  );
+
   it("does not repeat source time-zone limits already shown with location details", () => {
     const workspace = demoWorkspace();
     const job = { ...demoOpportunities()[0], sourceTimezoneRestrictions: [-5] };

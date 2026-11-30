@@ -1,4 +1,5 @@
 import type { Opportunity, Preferences } from "./types.js";
+import { normalizeCountry } from "../domain/geography.js";
 
 export type JobPriority = {
   priority: "high_priority" | "dream_job" | null;
@@ -98,9 +99,19 @@ export function employerMarketPriority(opportunity: Opportunity): JobPriority {
 
 // Pay that varies geographically needs confirmation for the applicant's location.
 const locationDependentPay =
-  /\b(?:pay|salary|compensation)\b[^.!?\n]{0,120}\b(?:based on|depend(?:s|ing) on|var(?:ies|y) by|adjusted for|differ(?:s|ing) by)\b[^.!?\n]{0,50}\b(?:location|geograph(?:y|ic(?:al)?))\b|\b(?:u\.?s\.?|united states)\s*(?:only|[- ]based)\b[^.!?\n]{0,70}\b(?:pay|salary|compensation|range)\b/i;
+  /\b(?:pay|salary|compensation)\b[^.!?\n]{0,120}\b(?:based on|depend(?:s|ing) on|var(?:ies|y) by|adjusted for|differ(?:s|ing) by)\b[^.!?\n]{0,50}\b(?:location|geograph(?:y|ic(?:al)?))\b/i;
 const usPay =
-  /\b(?:pay|salary|compensation|range)\b[^!?\n]{0,70}\b(?:u\.?s\.?|united states)(?:\s*[- ]\s*(?:only|based))?\s+(?:employees|candidates|applicants|hires)\b/i;
+  /\b(?:pay|salary|compensation|range)\b[^!?\n]{0,70}\b(?:u\.?s\.?|united states)(?:\s*[- ]\s*(?:only|based))?\s+(?:employees|candidates|applicants|hires)\b|\b(?:u\.?s\.?|united states)\s*(?:only|[- ]based)\b[^.!?\n]{0,70}\b(?:pay|salary|compensation|range)\b/i;
+const marketAdjustedPay =
+  /\b(?:pay|salary|compensation|range)\b[^.!?\n]{0,240}\b(?:subject to (?:a )?(?:local )?market[ -]rate adjustments?|adjusted (?:for|to) (?:the )?local market)\b/i;
+
+export function payLocationNeedsConfirmation(
+  description: string,
+  workingCountry: string,
+): boolean {
+  return locationDependentPay.test(description) || marketAdjustedPay.test(description) ||
+    (usPay.test(description) && normalizeCountry(workingCountry) !== "united states");
+}
 
 export function exceptionalPublishedSalary(
   opportunity: Opportunity,
