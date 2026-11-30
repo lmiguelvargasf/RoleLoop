@@ -56,7 +56,11 @@ import {
 } from "../shared/opportunity-views";
 import { OpportunityFilters } from "./OpportunityFilters";
 import { OpportunityListingRows } from "./OpportunityListingRows";
-import { RecruitingAgencies } from "./RecruitingAgencies";
+import {
+  agencyShortlistJobs,
+  AgencySearchSummary,
+  JobSearchProgress,
+} from "./RecruitingAgencies";
 import { StartupProspectFilters } from "./StartupProspectFilters";
 import {
   startupMatchesQuery,
@@ -83,6 +87,7 @@ import {
 } from "../shared/outreach-board";
 import { JobFitDetails } from "./JobFitDetails";
 import { JobPriorityBadge } from "./JobPriorityBadge";
+import { AgencyClient, jobCompanyLabel } from "./JobAgency";
 import {
   JobHiringLocation,
   JobLocationDetails,
@@ -396,7 +401,9 @@ export function App({
   if (!data)
     return <WorkspaceStatus failure={failure} onRetry={() => void refresh()} />;
   const running = data.runs.filter(
-    (r) => r.status === "queued" || r.status === "running",
+    (r) =>
+      (r.status === "queued" || r.status === "running") &&
+      !(page === "jobs" && r.action === "discover" && r.discoveryScope !== "startups"),
   );
   return (
     <div className="app-shell">
@@ -566,7 +573,7 @@ export function App({
   );
 }
 
-function Opportunities({
+export function Opportunities({
   kind,
   board = false,
   data,
@@ -607,10 +614,12 @@ function Opportunities({
   );
   useEffect(() => {
     const selectFromLink = () => {
-      setShowAgencies(isRecruitingAgenciesRoute(location.hash));
+      const agencies = isRecruitingAgenciesRoute(location.hash);
+      setShowAgencies(agencies);
+      if (agencies !== showAgencies) setChecked(new Set());
       const id = routeOpportunity(location.hash);
       setSelected(id);
-      if (!id) return;
+      if (!id || agencies) return;
       setQuery("");
       setSourceFilter("all");
       setEngagement("all");
@@ -624,7 +633,12 @@ function Opportunities({
     };
     window.addEventListener("hashchange", selectFromLink);
     return () => window.removeEventListener("hashchange", selectFromLink);
-  }, [data.opportunities]);
+  }, [data.opportunities, showAgencies]);
+  const closeDetails = () => {
+    setSelected(null);
+    if (showAgencies && routeOpportunity(location.hash))
+      window.history.replaceState(null, "", "#jobs?category=agencies");
+  };
   const changeView = (next: string) => {
     setStage(next);
     setVisibleCount(50);
@@ -646,24 +660,26 @@ function Opportunities({
     ),
     [all, kind, data.preferences],
   );
-  const list = all.filter((o) =>
-    kind === "job"
-      ? opportunityMatchesView(
-          o,
-          data.preferences,
-          stage as OpportunityView,
-          recommendations.get(o.id),
-        ) &&
-        jobMatchesSource(o, data.sources, sourceFilter) &&
-        (engagement === "all" ||
-          (engagement === "flexible"
-            ? ["contract", "part_time"].includes(jobEngagement(o).kind)
-            : jobEngagement(o).kind === engagement)) &&
-        opportunityMatchesQuery(o, query)
-      : startupMatchesView(o, stage as StartupView) &&
-        startupMatchesSource(o, startupSource) &&
-        startupMatchesQuery(o, query),
-  );
+  const list = showAgencies
+    ? agencyShortlistJobs(all, data.agencyShortlist)
+    : all.filter((o) =>
+        kind === "job"
+          ? opportunityMatchesView(
+              o,
+              data.preferences,
+              stage as OpportunityView,
+              recommendations.get(o.id),
+            ) &&
+            jobMatchesSource(o, data.sources, sourceFilter) &&
+            (engagement === "all" ||
+              (engagement === "flexible"
+                ? ["contract", "part_time"].includes(jobEngagement(o).kind)
+                : jobEngagement(o).kind === engagement)) &&
+            opportunityMatchesQuery(o, query)
+          : startupMatchesView(o, stage as StartupView) &&
+            startupMatchesSource(o, startupSource) &&
+            startupMatchesQuery(o, query),
+      );
   const hasQuery = Boolean(query.trim());
   const hasStartupFilter = hasQuery || startupSource !== "all";
   const hasSourceFilter =
@@ -689,7 +705,7 @@ function Opportunities({
     stage !== "archived" &&
     !hasActive &&
     all.some((opportunity) => applicationColumn(opportunity) !== null);
-  const groupedRecommendations = kind === "job" && stage === "recommended";
+  const groupedRecommendations = kind === "job" && (stage === "recommended" || showAgencies);
   const visibleList = groupedRecommendations
     ? list
     : list.slice(0, visibleCount);
@@ -725,7 +741,10 @@ function Opportunities({
       },
       `${jobs.length === 1 ? "Job" : `${jobs.length} jobs`} added to To apply.`,
     );
-    if (added) setChecked(new Set());
+    if (added) {
+      setChecked(new Set());
+      if (showAgencies && jobs.some((job) => job.id === selected)) closeDetails();
+    }
   };
   const addToOutreach = async (startups: Opportunity[]) => {
     const added = await perform(
@@ -750,12 +769,14 @@ function Opportunities({
   const relatedDrafts = chosen
     ? data.drafts.filter((d) => d.opportunityId === chosen.id)
     : [];
-  const searching = data.runs.some(
-    (r) =>
-      r.action === "discover" &&
-      ["queued", "running"].includes(r.status) &&
-      (r.discoveryScope ?? "jobs") === (kind === "job" ? "jobs" : "startups"),
+  const searchScope = showAgencies ? "agencies" : kind === "job" ? "jobs" : "startups";
+  const searches = data.runs.filter(
+    (r) => r.action === "discover" && (r.discoveryScope ?? "jobs") === searchScope,
   );
+  const activeSearch = searches.find(
+    (r) => r.status === "queued" || r.status === "running",
+  );
+  const searching = Boolean(activeSearch);
   const inSearch = (source: Bootstrap["sources"][number]) =>
     kind === "startup"
       ? sourceKind(source) === "startup_feed"
@@ -768,18 +789,21 @@ function Opportunities({
     Boolean(data.preferences.country.trim()) &&
     data.sources.length < 50;
   const paused =
+    !showAgencies &&
     configured.length > 0 &&
     !hasEnabledSources &&
     (kind === "startup" || !canFindCompanies);
   const canSearch =
-    kind === "startup" || hasEnabledSources || canFindCompanies || paused;
-  const searchLabel = paused
-    ? kind === "job"
-      ? "Resume job search"
-      : "Resume startup search"
+    showAgencies ||
+    kind === "startup" ||
+    hasEnabledSources ||
+    canFindCompanies ||
+    paused;
+  const searchLabel = showAgencies
+    ? "Find agency roles"
     : kind === "job"
-      ? "Search jobs"
-      : "Search startups";
+      ? (paused ? "Resume job search" : "Search jobs")
+      : (paused ? "Resume startup search" : "Search startups");
   const search = () =>
     perform(
       async () => {
@@ -804,10 +828,12 @@ function Opportunities({
         }
         await write("/runs", {
           action: "discover",
-          discoveryScope: kind === "job" ? "jobs" : "startups",
+          discoveryScope: searchScope,
         });
       },
-      kind === "job" ? "Job search queued." : "Startup search queued.",
+      showAgencies
+        ? "Agency search queued."
+        : kind === "job" ? "Job search queued." : "Startup search queued.",
     );
   const inspector = chosen ? (
     <aside
@@ -816,7 +842,7 @@ function Opportunities({
       <div className="inspector-top">
         <button
           className="text-button back-to-list"
-          onClick={() => setSelected(null)}
+          onClick={closeDetails}
         >
           <ArrowLeft size={15} />
           Back to list
@@ -852,18 +878,18 @@ function Opportunities({
       </div>
       <div className="inspector-title">
         <div className={`company-monogram large ${kind}`}>
-          {chosen.company.slice(0, 2).toUpperCase()}
+          {(chosen.agency?.name ?? chosen.company).slice(0, 2).toUpperCase()}
         </div>
         <div>
           <span className="company-name">
-            {kind === "startup" ? "Startup prospect" : chosen.company}
+            {kind === "startup" ? "Startup prospect" : jobCompanyLabel(chosen)}
           </span>
           <h2>{kind === "startup" ? chosen.company : chosen.title}</h2>
           {chosenFit?.priority && (
             <div className="job-priority-detail">
               <JobPriorityBadge fit={chosenFit} />
               {chosenFit.priorityReason && <p>{chosenFit.priorityReason}</p>}
-              {chosenFit.prioritySource && (
+              {chosenFit.prioritySource && !showAgencies && (
                 <External url={chosenFit.prioritySource}>
                   Headquarters source
                 </External>
@@ -890,6 +916,12 @@ function Opportunities({
       )}
       {kind === "startup" && <StartupCompanyOverview opportunity={chosen} />}
       <div className="detail-grid">
+        {chosen.agency?.clientName && (
+          <div><small>Client</small><span>{chosen.agency.clientName}</span></div>
+        )}
+        {chosen.agency?.clientCountry && (
+          <div><small>Client country</small><span>{chosen.agency.clientCountry}</span></div>
+        )}
         {kind === "job" && (
           <div>
             <small>Work type</small>
@@ -959,7 +991,7 @@ function Opportunities({
         <JobHiringLocation opportunity={chosen} preferences={data.preferences} />
       )}
       <div className="inspector-links">
-        {chosen.sourceAttributionUrl && (
+        {chosen.sourceAttributionUrl && !showAgencies && (
           <External url={chosen.sourceAttributionUrl}>
             Source · Himalayas
           </External>
@@ -968,12 +1000,12 @@ function Opportunities({
           {kind === "job" ? "View job posting" : "View source"}
           {chosen.source === "jobicy" ? " · Jobicy" : ""}
         </External>
-        {chosen.companyCountrySource && (
+        {chosen.companyCountrySource && !showAgencies && (
           <External url={chosen.companyCountrySource}>
             Company country · {chosen.companyCountry}
           </External>
         )}
-        {chosen.companyUrl && (
+        {chosen.companyUrl && !showAgencies && (
           <External url={chosen.companyUrl}>Company website</External>
         )}
       </div>
@@ -1256,26 +1288,24 @@ function Opportunities({
             {kind === "startup"
               ? "Discover companies and add the ones you want to contact to Startup outreach."
               : showAgencies
-                ? "Find recruiters that place Latin American engineers with U.S. companies."
+                ? "Review up to five openings from recruiting agencies that match your search."
                 : "Find promising roles. Jobs you add to Applications move out of this list."}
           </p>
         </div>
-        {!showAgencies && (
-          <div className="button-row">
-            <button
-              className="button primary"
-              disabled={busy || searching || !canSearch}
-              onClick={() => void search()}
-            >
-              {searching ? (
-                <LoaderCircle size={16} className="spin" />
-              ) : (
-                <Search size={16} />
-              )}
-              {searching ? "Searching…" : searchLabel}
-            </button>
-          </div>
-        )}
+        <div className="button-row">
+          <button
+            className="button primary"
+            disabled={busy || searching || !canSearch}
+            onClick={() => void search()}
+          >
+            {searching ? (
+              <LoaderCircle size={16} className="spin" />
+            ) : (
+              <Search size={16} />
+            )}
+            {searching ? (showAgencies ? "Finding agency roles…" : "Searching…") : searchLabel}
+          </button>
+        </div>
       </header>
       {kind === "job" && (
         <nav className="job-categories" aria-label="Job opportunity categories">
@@ -1286,14 +1316,14 @@ function Opportunities({
             href="#jobs?category=agencies"
             aria-current={showAgencies ? "page" : undefined}
           >
-            Recruiting agencies
+            Agency roles
           </a>
         </nav>
       )}
+      {kind === "job" && activeSearch && <JobSearchProgress run={activeSearch} />}
       {content}
     </section>
   );
-  if (showAgencies) return renderPage(<RecruitingAgencies />);
   return renderPage(
     <>
       {kind === "job" && !canSearch && (
@@ -1312,7 +1342,13 @@ function Opportunities({
             : "Startup search is paused. Resume to find new companies."}
         </p>
       )}
-      {(kind === "job" || all.length > 0) && (
+      {showAgencies ? (
+        <AgencySearchSummary
+          run={activeSearch ?? searches[0]}
+          count={list.length}
+          hasShortlist={Boolean(data.agencyShortlist?.length)}
+        />
+      ) : (kind === "job" || all.length > 0) && (
         <div className="job-list-toolbar opportunity-browse-toolbar">
           {kind === "job" ? (
             <OpportunityFilters
@@ -1383,7 +1419,7 @@ function Opportunities({
           </span>
         </div>
       )}
-      {kind === "job" &&
+      {kind === "job" && !showAgencies &&
         visibleList.some((opportunity) =>
           opportunity.sourceKey.startsWith("himalayas:"),
         ) && (
@@ -1412,14 +1448,14 @@ function Opportunities({
           </button>
         </div>
       )}
-      <div
+      {(!showAgencies || list.length > 0) && <div
         className={`opportunity-workspace job-browser ${kind === "startup" ? "startup-browser" : ""}`}
       >
         <div className="opportunity-list">
           <OpportunityListingRows
             key={
               groupedRecommendations
-                ? JSON.stringify([query, sourceFilter, engagement])
+                ? JSON.stringify([showAgencies, query, sourceFilter, engagement])
                 : stage
             }
             items={visibleList}
@@ -1435,7 +1471,7 @@ function Opportunities({
                       aria-label={
                         kind === "startup"
                           ? `Select ${o.company}`
-                          : `Select ${o.title} at ${o.company}`
+                          : o.agency ? `Select ${o.title}, ${jobCompanyLabel(o)}` : `Select ${o.title} at ${o.company}`
                       }
                       disabled={busy || isTracked(o) || o.stage === "archived"}
                       checked={checked.has(o.id) && !isTracked(o)}
@@ -1453,10 +1489,14 @@ function Opportunities({
                 <button
                   className={`opportunity-row ${chosen?.id === o.id ? "selected" : ""}`}
                   key={o.id}
-                  onClick={() => setSelected(o.id)}
+                  onClick={() => {
+                    if (showAgencies)
+                      location.hash = `jobs?category=agencies&opportunity=${encodeURIComponent(o.id)}`;
+                    else setSelected(o.id);
+                  }}
                 >
                   <span className={`company-monogram ${kind}`}>
-                    {o.company.slice(0, 2).toUpperCase()}
+                    {(o.agency?.name ?? o.company).slice(0, 2).toUpperCase()}
                   </span>
                   <span className="opportunity-info">
                     {kind === "startup" ? (
@@ -1478,15 +1518,16 @@ function Opportunities({
                     ) : (
                       <>
                         <span className="company-name">
-                          {o.company}
+                          {jobCompanyLabel(o)}
                           {o.isDemo && <span className="demo-tag">SAMPLE</span>}
                         </span>
                         <strong>{o.title}</strong>
+                        <AgencyClient job={o} />
                         <JobPriorityBadge fit={fit} />
                       </>
                     )}
                     {kind === "job" &&
-                      stage !== "recommended" &&
+                      !groupedRecommendations &&
                       preferredIndustryMatches(o, data.preferences).length >
                         0 && (
                         <span className="industry-priority-badge">
@@ -1547,10 +1588,10 @@ function Opportunities({
                           · compare before applying
                         </span>
                       )}
-                    {kind === "job" && stage === "recommended" && (
+                    {groupedRecommendations && (
                       <span className="job-fit-explanation">
                         <span>{fit?.reason}</span>
-                        {fit?.group === "verify" && (
+                        {fit?.question && (showAgencies || fit.group === "verify") && (
                           <span className="job-fit-question">
                             Next check · {fit.question}
                           </span>
@@ -1560,7 +1601,7 @@ function Opportunities({
                   </span>
                   <span className="opportunity-trailing">
                     {(kind === "job"
-                      ? stage !== "recommended"
+                      ? !groupedRecommendations
                       : o.stage === "archived") && (
                       <Badge value={opportunityBadge(o)} />
                     )}
@@ -1723,12 +1764,12 @@ function Opportunities({
         {chosen && (
           <Modal
             title={kind === "startup" ? "Company details" : "Job details"}
-            close={() => setSelected(null)}
+            close={closeDetails}
           >
             {inspector}
           </Modal>
         )}
-      </div>
+      </div>}
     </>
   );
 }

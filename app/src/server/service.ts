@@ -54,6 +54,11 @@ import {
 import { discoverEmployerBoards } from "../domain/employer-discovery.js";
 import { himalayasJobStatus } from "../domain/himalayas.js";
 import {
+  agencyShortlistIds,
+  readAgencyShortlist,
+  searchAgencyRoles,
+} from "./agency-search.js";
+import {
   researchAndSaveOpportunity,
   STARTUP_RESEARCH_LIMIT,
   type ResearchCache,
@@ -63,7 +68,7 @@ export const RunInput = z.object({
   action: z.enum(["discover", "analyze", "draft", "research", "simulate"]),
   opportunityId: z.string().optional(),
   sourceId: z.string().optional(),
-  discoveryScope: z.enum(["jobs", "startups"]).optional(),
+  discoveryScope: z.enum(["jobs", "startups", "agencies"]).optional(),
   draftId: z.string().optional(),
 });
 const collectionRefreshes = new Map<string, Promise<unknown>>();
@@ -337,6 +342,7 @@ export async function bootstrap(store: WorkspaceStore): Promise<Bootstrap> {
     heartbeat,
     sourceHealth,
     employerDiscovery,
+    agencyShortlist,
   ] = await Promise.all([
     store.getWorkspace(),
     store.listAllOpportunities(),
@@ -346,6 +352,7 @@ export async function bootstrap(store: WorkspaceStore): Promise<Bootstrap> {
     getGlobalRuntime<{ at: string }>("worker"),
     store.runtime<Record<string, SourceHealth>>("source-health"),
     store.runtime<EmployerDiscoveryReport>("employer-discovery"),
+    readAgencyShortlist(store),
   ]);
   // Repair derived data locally once per version, then rank all saved jobs
   // before the UI takes its first page. Bootstrap never requests paid AI.
@@ -359,6 +366,11 @@ export async function bootstrap(store: WorkspaceStore): Promise<Bootstrap> {
     ...workspace,
     sourceHealth: sourceHealth ?? {},
     employerDiscovery: employerDiscovery ?? undefined,
+    agencyShortlist: agencyShortlist && agencyShortlistIds(
+      agencyShortlist,
+      currentOpportunities,
+      workspace.preferences,
+    ),
     opportunities: orderOpportunities(
       currentOpportunities,
       workspace.preferences,
@@ -388,6 +400,13 @@ export async function enqueue(
   input: z.infer<typeof RunInput>,
 ): Promise<Run> {
   const parsed = RunInput.parse(input);
+  if (
+    parsed.discoveryScope === "agencies" &&
+    (parsed.action !== "discover" || parsed.sourceId || parsed.opportunityId || parsed.draftId)
+  )
+    throw Object.assign(new Error("Start an agency search from Agency roles."), {
+      statusCode: 400,
+    });
   if (parsed.action !== "discover" && !parsed.opportunityId)
     throw Object.assign(new Error("Choose an opportunity for this action."), {
       statusCode: 400,
@@ -698,6 +717,8 @@ export async function processRun(
     };
     const eventContext = { runId: run.id, category: "search" as const };
     const scope = run.discoveryScope ?? (run.sourceId ? undefined : "jobs");
+    if (scope === "agencies")
+      return searchAgencyRoles(store, workspace, run, summary, progress);
     const discoveredJobs = new Map<
       string,
       { identity: string; opportunities: Opportunity[] }

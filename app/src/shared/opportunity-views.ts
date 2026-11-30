@@ -40,6 +40,7 @@ export function opportunityMatchesView(
   if (isTrackedApplication(opportunity)) return false;
 
   if (view === "recommended")
-    return (fit ?? recommendationForJob(opportunity, preferences)).recommendable;
+    return !opportunity.agency?.exclusive &&
+      (fit ?? recommendationForJob(opportunity, preferences)).recommendable;
   return view === "all";
 }

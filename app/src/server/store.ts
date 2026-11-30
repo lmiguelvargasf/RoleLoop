@@ -671,8 +671,25 @@ export function createWorkspaceStore({
     const old = decode("opportunities", existing as unknown as StoredRow);
     const corrections =
       (await runtime<Partial<Opportunity>>(`corrections:${old.id}`)) || {};
+    // The same ATS posting can turn up in either search. Keep the ordinary
+    // board connection, and keep the end client's country distinct from the
+    // recruiting agency's headquarters.
+    const agency = op.agency ?? old.agency;
     const refreshed = {
       ...op,
+      ...(agency && {
+        agency: { ...agency, exclusive: !!(old.agency?.exclusive && op.agency?.exclusive) },
+        companyCountry: op.agency ? op.companyCountry : old.companyCountry,
+        companyCountrySource: op.agency
+          ? op.companyCountrySource
+          : old.companyCountrySource,
+        ...(agency.clientName && { company: agency.clientName }),
+      }),
+      ...(op.agency?.exclusive && !old.agency?.exclusive && {
+        source: old.source,
+        sourceId: old.sourceId,
+        companyId: old.companyId,
+      }),
       ...corrections,
       id: old.id,
       sourceKey: old.sourceKey,
@@ -683,8 +700,28 @@ export function createWorkspaceStore({
       outreach: old.outreach,
       notes: old.notes,
     };
-    if (opportunityFingerprint(old) === opportunityFingerprint(refreshed))
-      return { opportunity: old, created: false };
+    if (opportunityFingerprint(old) === opportunityFingerprint(refreshed)) {
+      if (
+        isDeepStrictEqual(old.agency, refreshed.agency) &&
+        (!agency ||
+          (old.sourceId === refreshed.sourceId &&
+            old.companyCountrySource === refreshed.companyCountrySource))
+      )
+        return { opportunity: old, created: false };
+      const saved = await saveDerivedOpportunity(old, {
+        ...old,
+        agency: refreshed.agency,
+        source: refreshed.source,
+        sourceId: refreshed.sourceId,
+        companyId: refreshed.companyId,
+        companyCountrySource: refreshed.companyCountrySource,
+        updatedAt: new Date(
+          Math.max(Date.now(), Date.parse(old.updatedAt) + 1),
+        ).toISOString(),
+      });
+      if (!saved) return missing();
+      return { opportunity: saved, created: false };
+    }
     for (const draft of await list("drafts", 10000))
       if (draft.opportunityId === old.id)
         await save("drafts", {

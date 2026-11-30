@@ -204,6 +204,15 @@ export const OpportunitySchema = z.object({
   kind: z.enum(["job", "startup"]),
   company: z.string(),
   companyId: z.string().optional(),
+  agency: z
+    .object({
+      id: z.string().min(1).max(100),
+      name: z.string().min(1).max(200),
+      clientName: z.string().min(1).max(200).optional(),
+      clientCountry: z.string().min(1).max(100).optional(),
+      exclusive: z.boolean().optional(),
+    })
+    .optional(),
   title: z.string(),
   description: z.string().max(50000),
   descriptionTruncated: z.boolean().default(false),
@@ -382,7 +391,7 @@ export interface Run {
   action: RunAction;
   opportunityId?: string;
   sourceId?: string;
-  discoveryScope?: "jobs" | "startups";
+  discoveryScope?: "jobs" | "startups" | "agencies";
   draftId?: string;
   status: "queued" | "running" | "completed" | "failed";
   progress: number;
@@ -460,6 +469,7 @@ export interface EmployerDiscoveryReport {
   boardsChecked: number;
 }
 export interface Bootstrap extends Workspace {
+  agencyShortlist?: string[];
   sourceHealth?: Record<string, SourceHealth>;
   employerDiscovery?: EmployerDiscoveryReport;
   opportunities: Opportunity[];

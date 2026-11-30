@@ -254,6 +254,17 @@ const ambiguousCodes = new Set(
     " ",
   ),
 );
+
+/** Resolve an explicit country name in prose without inferring it from a city,
+ * a demonym, a state abbreviation, or an ordinary lowercase word. */
+export function countryLabelInProse(value: string): string | undefined {
+  const name = value.trim().replace(/^the\s+/i, "");
+  if (fold(name) === "georgia") return;
+  if (/^[a-z]{2,3}$/i.test(name) &&
+      (name !== name.toUpperCase() || ambiguousCodes.has(name))) return;
+  return labels.get(normalizeCountry(name));
+}
+
 function mentions(
   text: string,
   explicitCountries = false,

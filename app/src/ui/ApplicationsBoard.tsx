@@ -18,6 +18,8 @@ import { formatOpportunitySalary } from "../shared/salary";
 import { write } from "./api";
 import { ApplicationPreparation } from "./ApplicationPreparation";
 import { JobPriorityBadge } from "./JobPriorityBadge";
+import { AgencyClient, jobCompanyLabel } from "./JobAgency";
+import { applicationMatchesQuery } from "../shared/opportunity-search";
 import "./ApplicationsBoard.css";
 
 const dragType = "application/x-roleloop-opportunity";
@@ -57,9 +59,7 @@ export function ApplicationsBoard({
   const visible = tracked.filter(
     (op) =>
       (!dueOnly || followUpDue(op, today)) &&
-      `${op.company} ${op.title} ${op.location} ${op.application?.nextAction ?? ""}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      applicationMatchesQuery(op, query),
   );
   const closingOpportunity = tracked.find((op) => op.id === closing);
   const dueCount = tracked.filter((op) => followUpDue(op, today)).length;
@@ -103,7 +103,7 @@ export function ApplicationsBoard({
             <Search size={16} aria-hidden="true" />
             <input
               aria-label="Search applications"
-              placeholder="Search company or role…"
+              placeholder="Search company, agency or role…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -243,11 +243,11 @@ export function ApplicationsBoard({
                     return (
                       <article
                         key={op.id}
-                        aria-label={`${op.company} · ${op.title}`}
+                        aria-label={`${jobCompanyLabel(op)} · ${op.title}`}
                         className={`application-card${dragging === op.id ? " dragging" : ""}`}
                       >
                         <div className="application-card-company">
-                          <span>{op.company}</span>
+                          <span>{jobCompanyLabel(op)}</span>
                           <span
                             className="application-drag-handle"
                             draggable={!busy}
@@ -274,6 +274,7 @@ export function ApplicationsBoard({
                         >
                           {op.title}
                         </button>
+                        <AgencyClient job={op} />
                         <JobPriorityBadge fit={recommendations?.get(op.id)} />
                         <dl className="application-card-metrics">
                           <div className="application-card-salary">

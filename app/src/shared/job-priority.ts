@@ -58,7 +58,7 @@ const verifiedHeadquarters = new Map([
 export function employerMarketPriority(opportunity: Opportunity): JobPriority {
   if (opportunity.kind !== "job") return noPriority;
   const board = opportunity.sourceKey.split(":", 2).join(":").toLowerCase();
-  const verified = verifiedHeadquarters.get(board);
+  const verified = opportunity.agency ? undefined : verifiedHeadquarters.get(board);
   if (verified) {
     const [market, source] = verified;
     return {
@@ -71,16 +71,20 @@ export function employerMarketPriority(opportunity: Opportunity): JobPriority {
   const description = opportunity.description;
   if (!/\b(?:headquarter|hq\b|based in\b)/i.test(description))
     return noPriority;
-  const company = opportunity.company
+  const company = (opportunity.agency ? opportunity.agency.clientName ?? "" : opportunity.company)
     .trim()
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const employer = ["our company", "the company", company]
-    .filter(Boolean)
-    .join("|");
+  const employer = (opportunity.agency
+    ? ["our client", "the client", company]
+    : ["our company", "the company", company]).filter(Boolean).join("|");
+  // On a recruiter board, "we" and unqualified HQ labels can describe the agency.
+  const subject = opportunity.agency
+    ? `(?:${employer}) is`
+    : `(?:we(?: are|['’]re)|(?:${employer}) is)`;
+  const hqLabel = opportunity.agency ? "client " : "(?:company )?";
   const headquarters = new RegExp(
     "(?:^|[.!?]\\s+|\\n)\\s*(?:(?:#{1,6}|[-*•])\\s*)?" +
-      "(?:(?:company )?(?:headquarters|hq)\\s*:\\s*|" +
-      `(?:we(?: are|['’]re)|(?:${employer}) is)\\s+` +
+      `(?:${hqLabel}(?:headquarters|hq)\\s*:\\s*|${subject}\\s+` +
       "(?:(?:currently|now)\\s+)?(?:headquartered|based) in\\s+)",
     "gi",
   );

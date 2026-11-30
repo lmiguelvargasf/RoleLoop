@@ -214,6 +214,7 @@ export function nextRecommendedJobs(
     .filter(
       (op) =>
         op.kind === "job" &&
+        !op.agency?.exclusive &&
         opportunityMatchesView(op, preferences, "all"),
     )
     .map((op) => ({ op, group: recommendationForJob(op, preferences).group }))

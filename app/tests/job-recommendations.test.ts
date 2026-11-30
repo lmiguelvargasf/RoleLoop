@@ -49,6 +49,18 @@ function assessSemanticFit(candidate: ReturnType<typeof setup>) {
 }
 
 describe("job priority", () => {
+  it("uses the client's stated market for an agency placement", () => {
+    const candidate = setup({
+      company: "Coderio",
+      sourceKey: "lever:coderio:vacancy",
+      agency: { id: "coderio", name: "Coderio", clientName: "Example Client" },
+      description: "We are headquartered in New York City.",
+    });
+    expect(candidate.result().priority).toBeNull();
+    candidate.job.description += " Example Client is headquartered in Seattle.";
+    expect(candidate.result().priorityReason).toContain("Seattle");
+  });
+
   it.each([
     "We are headquartered in Seattle, WA.",
     "Northstar Tools is based in Miami, FL.",

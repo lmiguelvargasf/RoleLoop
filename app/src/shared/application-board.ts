@@ -51,6 +51,7 @@ export function applicationProgressFor(
     nextAction: "",
     followUpOn: null,
     notes: "",
+    ...(opportunity.agency ? { channel: "recruiter" as const } : {}),
     ...opportunity.application,
     status,
   };

@@ -165,8 +165,11 @@ function StateIcon({ item }: { item: ActivityItem }) {
 
 function ActivityLink({ item }: { item: ActivityItem }) {
   if (!item.action) return null;
-  const { page, opportunityId, label } = item.action;
-  const href = `#${page}${opportunityId ? `?opportunity=${encodeURIComponent(opportunityId)}` : ""}`;
+  const { page, opportunityId, label, category } = item.action;
+  const params = new URLSearchParams();
+  if (category) params.set("category", category);
+  if (opportunityId) params.set("opportunity", opportunityId);
+  const href = `#${page}${params.size ? `?${params}` : ""}`;
   return (
     <a className="activity-action" href={href}>
       {label}
@@ -312,7 +315,9 @@ function SourceResults({ data }: { data: Bootstrap }) {
   const groups = new Map<string, Bootstrap["opportunities"]>();
   for (const job of data.opportunities) {
     if (job.kind !== "job") continue;
-    const key = job.sourceId || job.source;
+    const key = job.agency?.exclusive
+      ? `agency:${job.agency.id}`
+      : job.sourceId || job.source;
     const group = groups.get(key);
     if (group) group.push(job);
     else groups.set(key, [job]);
@@ -346,7 +351,7 @@ function SourceResults({ data }: { data: Bootstrap }) {
                 <tr key={id}>
                   <th scope="row">
                     {data.sources.find((source) => source.id === id)?.label ??
-                      jobs[0].source}
+                      (jobs[0].agency?.exclusive ? jobs[0].agency.name : jobs[0].source)}
                   </th>
                   <td>{jobs.length}</td>
                   <td>{counts.applied}</td>

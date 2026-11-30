@@ -96,7 +96,7 @@ help avoid applying twice while preserving distinct requisition IDs.
 
 **Search jobs** is the entry point for finding roles. Enable **Check for new opportunities automatically** in **Search preferences** to run searches on a schedule. Jobs are discovered and evaluated against your preferences and resume; no manual job entry is needed.
 
-In **Job opportunities → Recruiting agencies**, browse LATAM recruiters by their hiring model and open agency job boards or candidate applications. Apply on the agency's website. Scheduled searches use the configured job boards and feeds.
+In **Job opportunities**, the search button follows the selected tab. **Job listings → Search jobs** searches your configured sources. **Agency roles → Find agency roles** checks recruiter postings and shortlists up to five distinct openings against your target roles, working country, pay preferences and résumé. Switching tabs lets you browse the last shortlist. Open a role inside RoleLoop to review fit and add it to Applications. Each agency role names the recruiting agency and lists the client separately when disclosed. Both remain visible in Applications. The client’s headquarters and the countries where the role can hire are assessed separately. Scheduled searches use the regular job boards and feeds.
 
 Before saving new jobs, discovery skips explicit conflicts with your remote hiring eligibility, employer country, salary policy, posting-date window or application deadline. Missing or uncertain facts remain available for review. Previously saved jobs continue to refresh so application history and corrected source details remain available. Jobs can still move outside your criteria as they age or your preferences change.
 
@@ -126,7 +126,7 @@ The migrations move existing source settings out of `workspace.payload.sources` 
 
 In Supabase Studio, inspect **public.discovery_sources** for the shared catalog and **public.workspace_sources** for workspace subscriptions (`source_id` links to the catalog). Catalog records contain only connector identity, not workspace labels or preferences. App accounts can read catalog records linked to their accessible workspaces; catalog and subscription writes use the validated server paths.
 
-Scheduled discovery defaults to jobs. Startup research is started explicitly with **Search startups** in **Startup prospects**. Queue deduplication distinguishes the two purposes.
+Scheduled discovery defaults to regular job listings. **Find agency roles** and **Search startups** each start their own search. Repeated clicks reuse a queued or running search of the same kind.
 
 ## Discovery source research
 

@@ -35,6 +35,12 @@ insert into public.workspace_runtime(workspace_id, key, payload)
 values (:'workspace_a', 'corrections:test', '{"private":"a"}');
 select id as run_a from public.enqueue_run(:'workspace_a', jsonb_build_object('id', gen_random_uuid()::text, 'action', 'discover', 'sourceId', 'shared-source', 'workspaceId', 'forged-workspace')) \gset
 select set_config('roleloop.test.run_a', :'run_a', true);
+savepoint agency_search_dedup;
+select id as regular_search from public.enqueue_run(:'workspace_a', jsonb_build_object('id', gen_random_uuid()::text, 'action', 'discover')) \gset
+select id as agency_search from public.enqueue_run(:'workspace_a', jsonb_build_object('id', gen_random_uuid()::text, 'action', 'discover', 'discoveryScope', 'agencies')) \gset
+select pg_temp.assert_true(:'agency_search' <> :'regular_search', 'agency and regular searches queue independently');
+select pg_temp.assert_true((select id = :'agency_search' from public.enqueue_run(:'workspace_a', jsonb_build_object('id', gen_random_uuid()::text, 'action', 'discover', 'discoveryScope', 'agencies'))), 'a second agency search reuses the active agency run');
+rollback to savepoint agency_search_dedup;
 select pg_temp.assert_true((select id = :'run_a' from public.enqueue_run(:'workspace_a', jsonb_build_object('id', gen_random_uuid()::text, 'action', 'discover', 'sourceId', 'shared-source'))), 'same-workspace queue deduplication');
 select pg_temp.assert_true((select payload->>'workspaceId' = :'workspace_a' from public.runs where id = :'run_a'), 'queue stores authoritative workspace');
 

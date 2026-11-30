@@ -30,6 +30,7 @@ export interface ActivityAction {
     | "settings"
     | "account";
   opportunityId?: string;
+  category?: "agencies";
 }
 export interface ActivityItem {
   id: string;
@@ -154,7 +155,7 @@ type Explanation = Pick<
   "description" | "nextStep" | "action" | "technicalDetails"
 >;
 
-function explainFailure(
+export function explainFailure(
   message: string,
   category: ActivityCategory,
   defaultAction?: ActivityAction,
@@ -162,6 +163,18 @@ function explainFailure(
   const raw = compact(message);
   const diagnostic = { technicalDetails: details(message) };
   const fallback = defaultAction ?? actionForCategory(category);
+  if (category === "search" && /agency roles/i.test(raw)) {
+    if (/set your target roles and working country/i.test(raw))
+      return {
+        description: "Set your target roles and working country, then search again.",
+        action: { label: "Open search preferences", page: "settings" },
+      };
+    if (/upload your CV/i.test(raw))
+      return {
+        description: "Upload your CV and wait for its experience to finish processing.",
+        action: { label: "Open Resume", page: "profile" },
+      };
+  }
   const aiContext = /OpenAI|ChatGPT|\bAI\b|OPENAI_API_KEY/i.test(raw);
   const validation =
     /invalid_type|ZodError|invalid input:|expected .+received|"path"\s*:/.test(
@@ -558,11 +571,12 @@ function runItem(run: Run, op?: Opportunity): ActivityItem {
           : run.action === "draft" || run.action === "simulate"
             ? "draft"
             : "workspace";
+  const agencySearch = run.discoveryScope === "agencies";
   const baseTitle =
     run.action === "discover"
       ? run.discoveryScope === "startups"
         ? "Startup search"
-        : "Job search"
+        : agencySearch ? "Agency role search" : "Job search"
       : run.action === "analyze"
         ? "Opportunity evaluation"
         : run.action === "research"
@@ -578,11 +592,12 @@ function runItem(run: Run, op?: Opportunity): ActivityItem {
           label:
             run.discoveryScope === "startups"
               ? "View startup prospects"
-              : "View opportunities",
+              : agencySearch ? "View agency roles" : "View opportunities",
           page:
             run.discoveryScope === "startups"
               ? ("startups" as const)
               : ("jobs" as const),
+          ...(agencySearch ? { category: "agencies" as const } : {}),
         }
       : actionForCategory(category, op);
   const partial =

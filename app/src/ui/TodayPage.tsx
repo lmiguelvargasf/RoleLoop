@@ -13,6 +13,7 @@ import {
 } from "../shared/today";
 import { ApplicationPreparation } from "./ApplicationPreparation";
 import { JobPriorityBadge } from "./JobPriorityBadge";
+import { AgencyClient, jobCompanyLabel } from "./JobAgency";
 import { safeUrl } from "./api";
 import "./today.css";
 
@@ -125,12 +126,13 @@ export function TodayPage({
                     className="today-opportunity-title"
                     onClick={() => onOpenOpportunity(action.opportunity)}
                   >
-                    {action.opportunity.company}
+                    {jobCompanyLabel(action.opportunity)}
                     <span>
                       {action.opportunity.kind === "job"
                         ? action.opportunity.title
                         : "Startup outreach"}
                     </span>
+                    <AgencyClient job={action.opportunity} />
                   </button>
                   <p>{action.nextAction}</p>
                   <FollowUp action={action} today={today} />
@@ -161,8 +163,9 @@ export function TodayPage({
                     className="today-opportunity-title"
                     onClick={() => onOpenOpportunity(opportunity)}
                   >
-                    {opportunity.company}
+                    {jobCompanyLabel(opportunity)}
                     <span>{opportunity.title}</span>
+                    <AgencyClient job={opportunity} />
                   </button>
                   <JobPriorityBadge
                     fit={recommendationForJob(opportunity, data.preferences)}
@@ -203,11 +206,12 @@ export function TodayPage({
               return (
                 <li key={opportunity.id}>
                   <div className="today-recommendation-content">
-                    <p className="today-company">{opportunity.company}</p>
+                    <p className="today-company">{jobCompanyLabel(opportunity)}</p>
                     <div className="today-recommendation-title">
                       <h3>{opportunity.title}</h3>
                       <JobPriorityBadge fit={fit} />
                     </div>
+                    <AgencyClient job={opportunity} />
                     <p className="today-job-meta">
                       <span>
                         {recency.band === "unknown"
@@ -242,7 +246,9 @@ export function TodayPage({
                     type="button"
                     className="button today-review"
                     onClick={() => onOpenOpportunity(opportunity)}
-                    aria-label={`Review ${opportunity.title} at ${opportunity.company}`}
+                    aria-label={opportunity.agency
+                      ? `Review ${opportunity.title}, ${jobCompanyLabel(opportunity)}`
+                      : `Review ${opportunity.title} at ${opportunity.company}`}
                   >
                     Review job <ArrowRight size={14} aria-hidden="true" />
                   </button>

@@ -5,6 +5,7 @@ import {
   type OpportunityView,
 } from "../src/shared/opportunity-views.js";
 import type { Opportunity } from "../src/shared/types.js";
+import { nextRecommendedJobs } from "../src/shared/today.js";
 import {
   applicationColumn,
   applicationProgressFor,
@@ -28,6 +29,18 @@ const matches = (opportunity: Opportunity, view: OpportunityView) =>
   opportunityMatchesView(opportunity, preferences, view);
 
 describe("simplified opportunity views", () => {
+  it("keeps agency-only postings out of general suggestions until a regular source also finds them", () => {
+    const opportunity = job();
+    opportunity.agency = { id: "example", name: "Example recruiter", exclusive: true };
+    expect(matches(opportunity, "all")).toBe(true);
+    expect(matches(opportunity, "recommended")).toBe(false);
+    expect(nextRecommendedJobs([opportunity], preferences)).toEqual([]);
+
+    opportunity.agency.exclusive = false;
+    expect(matches(opportunity, "recommended")).toBe(true);
+    expect(nextRecommendedJobs([opportunity], preferences)).toEqual([opportunity]);
+  });
+
   it.each(["himalayas", "weworkremotely"])(
     "keeps expired %s adverts hidden while preserving archived application history",
     (provider) => {

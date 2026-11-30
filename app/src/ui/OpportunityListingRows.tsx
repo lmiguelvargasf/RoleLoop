@@ -84,7 +84,7 @@ export function OpportunityListingRows({
     <RecommendationSection
       key={id}
       title={title}
-      jobs={items.filter((job) => recommendations.get(job.id)?.group === id)}
+      jobs={items.filter((job) => (recommendations.get(job.id)?.group ?? "verify") === id)}
     >
       {renderRow}
     </RecommendationSection>

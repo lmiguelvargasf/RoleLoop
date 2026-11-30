@@ -205,6 +205,7 @@ export function orderOpportunities(
   opportunities: Opportunity[],
   prefs: Preferences,
   now = new Date(),
+  tieBreakBy: "id" | "sourceKey" = "id",
 ): Opportunity[] {
   const window = dateWindow(prefs, now);
   const jobPriorityRank = { dream_job: 2, high_priority: 1 };
@@ -246,7 +247,7 @@ export function orderOpportunities(
           b.freshness - a.freshness ||
           b.industry - a.industry ||
           (b.op.publishedAt || "").localeCompare(a.op.publishedAt || "") ||
-          a.op.id.localeCompare(b.op.id)
+          a.op[tieBreakBy].localeCompare(b.op[tieBreakBy])
         );
       return (
         a.rank - b.rank ||

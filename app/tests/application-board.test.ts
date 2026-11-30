@@ -13,6 +13,15 @@ import { demoOpportunities, demoWorkspace } from "./fixtures.js";
 const job = () => demoOpportunities()[0];
 
 describe("application board membership and moves", () => {
+  it("attributes agency applications to the recruiter and preserves a subsequent channel edit", () => {
+    const opening = job();
+    opening.agency = { id: "example", name: "Example recruiter" };
+    opening.application = applicationProgressFor(opening, "saved");
+    expect(opening.application.channel).toBe("recruiter");
+    opening.application.channel = "referral";
+    expect(applicationProgressFor(opening, "applied").channel).toBe("referral");
+  });
+
   it("suggests a calendar follow-up without replacing contact or referral history", () => {
     const original = job();
     original.application = {
