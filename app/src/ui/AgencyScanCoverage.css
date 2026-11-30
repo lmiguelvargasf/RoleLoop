@@ -65,6 +65,14 @@
 .agency-scan tbody th {
   font-weight: 400;
 }
+.agency-scan tbody a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .agency-scan th:last-child,
 .agency-scan td {
   text-align: right;

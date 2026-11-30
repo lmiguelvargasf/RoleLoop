@@ -98,8 +98,8 @@ const scanSummary: NonNullable<Run["summary"]> = {
   companiesConnected: 0,
   agencyScan: {
     boards: [
-      { id: "agency", name: "Agency One", openings: 12, unread: 2 },
-      { id: "empty", name: "Empty board", openings: 0 },
+      { id: "lupa-hire", name: "Lupa Hire", openings: 12, unread: 2 },
+      { id: "awana", name: "Awana", openings: 0 },
       { id: "offline", name: "Offline board" },
     ],
     titleMatches: 7,
@@ -151,10 +151,16 @@ describe("agency search coverage", () => {
           .map((_, el) => $(el).text())
           .get(),
       ).toEqual([
-        "Agency One12 · 2 unread",
-        "Empty board0",
+        "Lupa Hire12 · 2 unread",
+        "Awana0",
         "Offline boardUnavailable",
       ]);
+      const links = scan.find("tbody th a");
+      expect(links.map((_, el) => $(el).attr("href")).get()).toEqual([
+        "https://roles.lupahire.com/#job-listings",
+        "https://jobs.recruitinglm.ai/awana/careers",
+      ]);
+      expect(links.filter('[target="_blank"][rel~="noopener"]')).toHaveLength(2);
       expect(scan.find("details").text()).toContain(
         "7 matched your target titles · 5 eligible for CV evaluation",
       );

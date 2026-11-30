@@ -1,3 +1,5 @@
+import { ExternalLink } from "lucide-react";
+import { agencyBoards } from "../shared/recruiting-agencies";
 import type { Run } from "../shared/types";
 import "./AgencyScanCoverage.css";
 
@@ -137,17 +139,32 @@ export function AgencyScanCoverage({
               </tr>
             </thead>
             <tbody>
-              {scan.boards.map((board) => (
-                <tr key={board.id}>
-                  <th scope="row">{board.name}</th>
-                  <td>
-                    {board.openings === undefined
-                      ? "Unavailable"
-                      : board.openings.toLocaleString()}
-                    {(board.unread ?? 0) > 0 ? ` · ${board.unread} unread` : ""}
-                  </td>
-                </tr>
-              ))}
+              {scan.boards.map((board) => {
+                const agency = agencyBoards.find((entry) => entry.id === board.id);
+                return (
+                  <tr key={board.id}>
+                    <th scope="row">
+                      {agency ? (
+                        <a
+                          href={agency.openingsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Browse openings at ${board.name} (opens in a new tab)`}
+                        >
+                          {board.name}
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      ) : board.name}
+                    </th>
+                    <td>
+                      {board.openings === undefined
+                        ? "Unavailable"
+                        : board.openings.toLocaleString()}
+                      {(board.unread ?? 0) > 0 ? ` · ${board.unread} unread` : ""}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </details>
