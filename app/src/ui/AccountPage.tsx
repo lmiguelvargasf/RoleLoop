@@ -23,6 +23,7 @@ export function AccountPage({
   notice: string;
 }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [himalayasConnected, setHimalayasConnected] = useState(false);
   const [userName, setUserName] = useState(""),
     [userEmail, setUserEmail] = useState(""),
     [userPassword, setUserPassword] = useState("");
@@ -35,6 +36,20 @@ export function AccountPage({
     const result = await api<{ users: ManagedUser[] }>("/admin/users");
     setUsers(result.users);
   }
+  useEffect(() => {
+    let active = true;
+    void api<{ connected: boolean }>("/account/himalayas").then(
+      ({ connected }) => {
+        if (active) setHimalayasConnected(connected);
+      },
+      (err) => {
+        if (active && err.name !== "AbortError") setError(err.message);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [account.user.id]);
   useEffect(() => {
     if (!account.isAdmin) return;
     let live = true;
@@ -136,6 +151,29 @@ export function AccountPage({
         </button>
       </div>
       <ChatGPTConnectionPanel key={account.user.id} />
+      {himalayasConnected && (
+        <section
+          className="form-section"
+          aria-labelledby="himalayas-connection-title"
+        >
+          <div className="chatgpt-summary">
+            <h2 id="himalayas-connection-title">Himalayas</h2>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                void perform(async () => {
+                  await write("/account/himalayas/disconnect");
+                  setHimalayasConnected(false);
+                }, "Himalayas disconnected from RoleLoop.")
+              }
+            >
+              Disconnect Himalayas
+            </button>
+          </div>
+        </section>
+      )}
       {account.isAdmin && (
         <section className="form-section admin-accounts">
           <div className="section-heading">

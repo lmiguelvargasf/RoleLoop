@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { Opportunity } from "../shared/types";
 import { safeUrl, write } from "./api";
 import { submittedApplicationProgress } from "../shared/application-board";
+import { jobSourceProvider } from "../shared/job-sources";
+import { HimalayasJobLinks } from "./HimalayasJobLinks";
 
 type Progress = NonNullable<Opportunity["application"]>;
 export function ApplicationProgress({
@@ -35,17 +37,21 @@ export function ApplicationProgress({
   return (
     <section className="form-section application-progress">
       <h3>Application progress</h3>
-      {applicationUrl && (
-        <p>
-          <a
-            className="text-button"
-            href={applicationUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open listing / apply ↗
-          </a>
-        </p>
+      {jobSourceProvider(opportunity, []) === "himalayas" ? (
+        <HimalayasJobLinks job={opportunity} />
+      ) : (
+        applicationUrl && (
+          <p>
+            <a
+              className="text-button"
+              href={applicationUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open listing / apply ↗
+            </a>
+          </p>
+        )
       )}
       {(!opportunity.application ||
         opportunity.application.status === "saved") && (

@@ -17,6 +17,15 @@ import { allowedOrigin } from "./guards.js";
 import { UploadSchema, readResume } from "./resume-import.js";
 import * as chatgpt from "./chatgpt.js";
 import {
+  completeHimalayasLogin,
+  disconnectHimalayas,
+  hasHimalayasConnection,
+} from "./himalayas-oauth.js";
+import {
+  requestEmployerLink,
+  savedEmployerLink,
+} from "./himalayas-application.js";
+import {
   uploadCV,
   retryCV,
   clearCVFacts,
@@ -55,9 +64,13 @@ export async function buildServer() {
   app.decorateRequest("identity", null);
   app.decorateRequest("workspaceStore", null);
   app.addHook("onRequest", async (req, reply) => {
+    const path = req.url.split("?")[0];
+    // The provider navigates back to this local SPA page. Code exchange is a
+    // separate authenticated, same-origin POST.
+    const callbackPage = req.method === "GET" && path === "/himalayas/callback";
     if (
       !allowedOrigin(
-        req.headers.origin,
+        callbackPage ? undefined : req.headers.origin,
         req.headers.host,
         settings.appUrl,
         settings.apiPort,
@@ -66,7 +79,7 @@ export async function buildServer() {
       return reply.code(403).send({
         error: "Only requests from the local RoleLoop app are allowed.",
       });
-    if (req.headers["sec-fetch-site"] === "cross-site")
+    if (!callbackPage && req.headers["sec-fetch-site"] === "cross-site")
       return reply
         .code(403)
         .send({ error: "Cross-site requests are disabled." });
@@ -76,7 +89,6 @@ export async function buildServer() {
       !req.headers["content-type"]?.startsWith("application/json")
     )
       return reply.code(415).send({ error: "Use application/json." });
-    const path = req.url.split("?")[0];
     if (
       path.startsWith("/api/") &&
       !["/api/health", "/api/auth/config"].includes(path)
@@ -130,6 +142,23 @@ export async function buildServer() {
     anonKey: settings.supabaseAnonKey,
   }));
   app.get("/api/account", async (req) => auth.accountContext(identity(req)));
+  app.get("/api/account/himalayas", async (req) => ({
+    connected: await hasHimalayasConnection(identity(req).user.id),
+  }));
+  app.post("/api/account/himalayas/complete", async (req) => {
+    const { code, state } = z
+      .object({
+        code: z.string().min(1).max(8192),
+        state: z.string().min(1).max(256),
+      })
+      .parse(req.body);
+    await completeHimalayasLogin(identity(req).user.id, code, state);
+    return { connected: true };
+  });
+  app.post("/api/account/himalayas/disconnect", async (req) => {
+    await disconnectHimalayas(identity(req).user.id);
+    return { connected: false };
+  });
   app.post("/api/account/claim-owner", async (req) =>
     auth.claimOwner(identity(req), req.body),
   );
@@ -367,6 +396,19 @@ export async function buildServer() {
   })
     .partial()
     .strict();
+  const employerLinkPath = "/api/opportunities/:id/employer-application";
+  app.get<{ Params: { id: string } }>(employerLinkPath, async (req) => {
+    const op = await requestStore(req).get("opportunities", req.params.id);
+    return { url: await savedEmployerLink(identity(req).user.id, op) };
+  });
+  app.post<{ Params: { id: string } }>(employerLinkPath, async (req) => {
+    const op = await requestStore(req).get("opportunities", req.params.id);
+    return requestEmployerLink(
+      identity(req).user.id,
+      op,
+      req.headers.origin || settings.appUrl,
+    );
+  });
   app.post("/api/opportunities/capture", async (req) => {
     const { url } = z
       .object({ url: z.string().url().max(2000) })

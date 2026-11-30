@@ -782,6 +782,18 @@ code {
   flex-wrap: wrap;
   margin-top: 20px;
 }
+.himalayas-job-links {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.himalayas-application-lookup p {
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.himalayas-application-lookup p[role="status"] {
+  margin: 8px 0 0;
+}
 .action-bar {
   display: flex;
   gap: 8px;

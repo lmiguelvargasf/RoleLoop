@@ -74,8 +74,10 @@ import {
   jobMatchesSource,
   jobSourceLabels,
   jobSourceOptions,
+  jobSourceProvider,
   type JobSourceFilter,
 } from "../shared/job-sources";
+import { HimalayasJobLinks } from "./HimalayasJobLinks";
 import { ApplicationsBoard } from "./ApplicationsBoard";
 import { OutreachBoard } from "./OutreachBoard";
 import { OutreachProgress } from "./OutreachProgress";
@@ -725,6 +727,8 @@ export function Opportunities({
         : list
   ).find((o) => o.id === selected);
   const chosenFit = chosen ? recommendations.get(chosen.id) : undefined;
+  const himalayasJob =
+    chosen?.kind === "job" && jobSourceProvider(chosen, []) === "himalayas";
   const isTracked = kind === "job" ? isTrackedApplication : isTrackedOutreach;
   const selectedOpportunities = list.filter(
     (o) => checked.has(o.id) && !isTracked(o) && o.stage !== "archived",
@@ -992,15 +996,14 @@ export function Opportunities({
         <JobHiringLocation opportunity={chosen} preferences={data.preferences} />
       )}
       <div className="inspector-links">
-        {chosen.sourceAttributionUrl && !showAgencies && (
-          <External url={chosen.sourceAttributionUrl}>
-            Source · Himalayas
+        {himalayasJob ? (
+          !board && <HimalayasJobLinks job={chosen} />
+        ) : (
+          <External url={chosen.url}>
+            {kind === "job" ? "View job posting" : "View source"}
+            {chosen.source === "jobicy" ? " · Jobicy" : ""}
           </External>
         )}
-        <External url={chosen.url}>
-          {kind === "job" ? "View job posting" : "View source"}
-          {chosen.source === "jobicy" ? " · Jobicy" : ""}
-        </External>
         {chosen.companyCountrySource && !showAgencies && (
           <External url={chosen.companyCountrySource}>
             Company country · {chosen.companyCountry}
