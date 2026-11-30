@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { load } from "cheerio";
 import {
+  companyBoardFromUrl,
   matchesTargetRole,
   normalizeSource,
   sourceIdentity,
@@ -9,12 +10,14 @@ import {
 } from "../shared/discovery.js";
 import type { Opportunity, Source, Workspace } from "../shared/types.js";
 import { discover, isPublicAddress, safeFetchText } from "./connectors.js";
+import { employerBoardLeads } from "./employer-board-leads.js";
 import { assessOpportunity, ASSESSMENT_RULES_VERSION } from "./rules.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
 const MAX_COMPANIES = 12;
+const MAX_PUBLISHED_BOARDS = 6;
 const MAX_BOARDS = 5;
 const MCP_URL = "https://mcp.himalayas.app/mcp";
 
@@ -26,10 +29,16 @@ type Cached<T> =
   | { at: number; value: T }
   | { at: number; error: string; errorContext?: string };
 type Employer = { name: string; slug: string; discoveredFrom: string };
-type Board = { provider: "ashby" | "greenhouse" | "lever"; board: string };
+type Board = NonNullable<ReturnType<typeof companyBoardFromUrl>>;
 type Careers = { website: string | null; board: Board | null };
+type PublishedEmployer = {
+  name: string;
+  discoveredFrom: string;
+  careers: { website: string; board: Board };
+  headquarters?: { country: string; source: string };
+};
 const CAREERS_CONTEXT =
-  /careers?|\bjobs\b|join[-_\s]*us|open[-_\s]*(?:roles|positions)|vacanc|apply|work[-_\s]*with[-_\s]*us/i;
+  /careers?|\bjobs\b|\bjoin[-_\s]*(?:us|our[-_\s]*team)\b|\bopen(?:ings|[-_\s]*(?:roles|positions))\b|vacanc|apply|work[-_\s]*(?:with|for)[-_\s]*us/i;
 export type EmployerDiscoveryResult = {
   boards: { source: Source; opportunities: Opportunity[] }[];
   companiesFound: number;
@@ -153,27 +162,7 @@ function httpsUrl(value: string): URL {
 /** Accept observed board URLs only, never a company-name-derived slug. */
 export function employerBoardFromUrl(input: string): Board | null {
   try {
-    const url = httpsUrl(input);
-    const provider =
-      url.hostname === "jobs.ashbyhq.com"
-        ? "ashby"
-        : url.hostname === "jobs.lever.co"
-          ? "lever"
-          : ["boards.greenhouse.io", "job-boards.greenhouse.io"].includes(
-                url.hostname,
-              )
-            ? "greenhouse"
-            : null;
-    if (!provider) return null;
-    const parts = url.pathname.split("/").filter(Boolean);
-    let board = decodeURIComponent(parts[0] ?? "");
-    if (provider === "greenhouse" && board === "embed") {
-      if (!/^\/embed\/job_(?:board(?:\/js)?|app)\/?$/.test(url.pathname))
-        return null;
-      board = url.searchParams.get("for") ?? "";
-    }
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(board)) return null;
-    return { provider, board };
+    return companyBoardFromUrl(httpsUrl(input));
   } catch {
     return null;
   }
@@ -185,21 +174,18 @@ async function directoryEmployers(
   cache: Cache,
   prioritizePay: boolean,
   apiKey?: string,
-): Promise<Employer[]> {
+) {
   const sort = prioritizePay ? "salaryDesc" : "recent";
-  return cached(
-    cache,
-    `employers:query:v2:${hash(JSON.stringify([role.toLowerCase(), country.toLowerCase(), sort]))}`,
-    DAY,
-    async () => {
-      const employers = new Map<string, Employer>();
-      for (let page = 1; page <= 2; page++) {
-        const params = new URLSearchParams({
-          q: role,
-          country,
-          sort,
-          page: String(page),
-        });
+  const query = hash(JSON.stringify([role.toLowerCase(), country.toLowerCase(), sort]));
+  const employers = new Map<string, Employer>();
+  // Cache pages separately so a later failure preserves earlier leads and can
+  // retry independently. Changes to the key invalidate failures only.
+  const errorContext = apiKey ? hash(apiKey) : "";
+  let error: string | undefined;
+  try {
+    for (let page = 1; page <= 2; page++) {
+      const params = new URLSearchParams({ q: role, country, sort, page: String(page) });
+      const found = await cached(cache, `employers:query:v3:${query}:${page}`, DAY, async () => {
         let data: unknown;
         try {
           data = JSON.parse(
@@ -221,6 +207,8 @@ async function directoryEmployers(
           !Array.isArray(data.jobs)
         )
           throw new Error("Employer directory returned an invalid jobs list.");
+        // Cache public employer identity only.
+        const matches: Employer[] = [];
         for (const job of data.jobs) {
           if (
             !job ||
@@ -235,22 +223,21 @@ async function directoryEmployers(
               job.expiryDate * 1000 <= Date.now())
           )
             continue;
-          employers.set(job.companySlug, {
+          matches.push({
             name: job.companyName.trim(),
             slug: job.companySlug,
             discoveredFrom: `https://himalayas.app/companies/${job.companySlug}`,
           });
         }
-        if (data.jobs.length < 20) break;
-      }
-      // Retain employer identity/provenance only. No directory job content,
-      // application links, salary claims, or workspace database IDs are cached.
-      return [...employers.values()];
-    },
-    // Keep successful public metadata shared, but retry failures immediately
-    // after a key is added or replaced. Never retain the credential itself.
-    apiKey ? hash(apiKey) : "",
-  );
+        return { matches, empty: data.jobs.length === 0 };
+      }, errorContext);
+      for (const employer of found.matches) employers.set(employer.slug, employer);
+      if (found.empty) break;
+    }
+  } catch (cause) {
+    error = errorText(cause);
+  }
+  return { employers: [...employers.values()], error };
 }
 
 async function companyWebsite(slug: string): Promise<string | null> {
@@ -316,25 +303,41 @@ async function inspectCareers(website: string): Promise<Careers> {
   const redirected = employerBoardFromUrl(home.url);
   if (redirected) return { website: home.url, board: redirected };
   const boards = new Map<string, Board>();
+  const addBoard = (value: string, base: string) => {
+    try {
+      const board = employerBoardFromUrl(new URL(value, base).toString());
+      if (board) boards.set(sourceIdentity(board), board);
+    } catch {}
+  };
   const collect = (html: string, base: string, careersPage = false) => {
     const $ = load(html);
-    $("a[href], iframe[src], script[src]").each((_, element) => {
-      const value = $(element).attr("href") ?? $(element).attr("src");
-      if (!value) return;
+    $("a[href]").each((_, element) => {
+      const link = $(element);
       if (
-        element.tagName === "a" &&
         !careersPage &&
         !CAREERS_CONTEXT.test(
-          `${$(element).text()} ${$(element).attr("aria-label") ?? ""} ${$(element).attr("title") ?? ""}`,
+          `${link.text()} ${link.attr("aria-label") ?? ""} ${link.attr("title") ?? ""} ${link.find("img").attr("alt") ?? ""}`,
         )
       )
         return;
-      try {
-        const board = employerBoardFromUrl(new URL(value, base).toString());
-        if (board)
-          boards.set(`${board.provider}:${board.board.toLowerCase()}`, board);
-      } catch {}
+      const href = link.attr("href");
+      if (href) addBoard(href, base);
     });
+    $("iframe, script").each((_, element) => {
+      const embed = $(element);
+      for (const attribute of ["src", "data-src"]) {
+        const value = embed.attr(attribute);
+        if (value) addBoard(value, base);
+      }
+    });
+    if ($("#ashby_embed").length) {
+      $("script:not([src])").each((_, element) => {
+        // Ashby's documented embed options publish the full board URL in settings.
+        const settings = /\b(?:__)?ashbyBaseJobBoardUrl\s*[=:]\s*(['"])(https:\/\/jobs\.ashbyhq\.com\/[^'"\s]+)\1/g;
+        for (const match of $(element).text().matchAll(settings))
+          addBoard(match[2], base);
+      });
+    }
     return $;
   };
   const $ = collect(home.text, home.url);
@@ -369,7 +372,7 @@ async function inspectCareers(website: string): Promise<Careers> {
         const page = await safeFetchText(link);
         const board = employerBoardFromUrl(page.url);
         if (board)
-          boards.set(`${board.provider}:${board.board.toLowerCase()}`, board);
+          boards.set(sourceIdentity(board), board);
         else if (sameCompany(httpsUrl(page.url)))
           collect(page.text, page.url, true);
       } catch (error) {
@@ -408,10 +411,14 @@ export async function discoverEmployerBoards(
       workspace.preferences.roles.map((role) => role.trim()).filter(Boolean),
     ),
   ];
-  const offset = Number.isSafeInteger(options.roleOffset) && options.roleOffset! >= 0
-    ? options.roleOffset! % (allRoles.length || 1)
-    : 0;
-  const roles = [...allRoles.slice(offset), ...allRoles.slice(0, offset)].slice(0, 3);
+  const searchOffset = options.roleOffset ?? 0;
+  const offset =
+    Number.isSafeInteger(searchOffset) && searchOffset >= 0 ? searchOffset : 0;
+  const roleStart = offset % (allRoles.length || 1);
+  const roles = [
+    ...allRoles.slice(roleStart),
+    ...allRoles.slice(0, roleStart),
+  ].slice(0, 3);
   const country = workspace.preferences.country.trim();
   if (!roles.length || !country) {
     result.errors.push(
@@ -442,26 +449,45 @@ export async function discoverEmployerBoards(
       companyNames.add(normalizeName(source.companyName || source.label));
     } catch {}
   }
+  const publishedEmployers: PublishedEmployer[] = [];
+  const boardStart = offset % (employerBoardLeads.length || 1);
+  const boardLeads = [
+    ...employerBoardLeads.slice(boardStart),
+    ...employerBoardLeads.slice(0, boardStart),
+  ];
+  for (const lead of boardLeads) {
+    const board = employerBoardFromUrl(lead.boardUrl);
+    const name = normalizeName(lead.name);
+    if (!board || companyNames.has(name)) continue;
+    companyNames.add(name);
+    if (excluded.has(sourceIdentity(board))) continue;
+    publishedEmployers.push({
+      name: lead.name,
+      discoveredFrom: lead.boardUrl,
+      careers: { website: lead.careersUrl ?? lead.boardUrl, board },
+      headquarters: lead.headquarters,
+    });
+  }
   const candidates = new Map<string, Employer>();
   const roleCandidates: Employer[][] = [];
   for (const role of roles) {
     await options.onProgress?.(
       `Finding companies hiring for ${role} from ${country}.`,
     );
-    try {
-      const employers = await directoryEmployers(
-        role,
-        country,
-        options.cache,
-        workspace.preferences.minimumSalary > 0,
-        options.himalayasApiKey,
-      );
-      roleCandidates.push(employers.filter(
+    const { employers, error } = await directoryEmployers(
+      role,
+      country,
+      options.cache,
+      workspace.preferences.minimumSalary > 0 &&
+        workspace.preferences.dateMode !== "strict",
+      options.himalayasApiKey,
+    );
+    if (error) result.errors.push(error);
+    roleCandidates.push(
+      employers.filter(
         (employer) => !companyNames.has(normalizeName(employer.name)),
-      ));
-    } catch (error) {
-      result.errors.push(errorText(error));
-    }
+      ),
+    );
   }
   // Share the bounded website budget across roles. Exhausting the first role's
   // companies first can otherwise prevent every other target from being tried.
@@ -471,88 +497,88 @@ export async function discoverEmployerBoards(
       const employer = employers[index];
       if (employer) candidates.set(employer.slug, employer);
     }
-  result.companiesFound = candidates.size;
-  const pending = [...candidates.values()];
+  result.companiesFound = publishedEmployers.length + candidates.size;
+  const pending = [...publishedEmployers, ...candidates.values()];
   const preferenceKey = hash(
     JSON.stringify([ASSESSMENT_RULES_VERSION, workspace.preferences]),
   );
+  const unsuitableKey = (identity: string) =>
+    `employers:unsuitable:v2:${hash(identity)}:${preferenceKey}`;
+  const failureKey = (identity: string) =>
+    `employers:board-error:v1:${hash(identity)}`;
+  const canCheckBoard = async (board: Board) => {
+    const identity = sourceIdentity(board);
+    if (excluded.has(identity)) return false;
+    const [unsuitable, failure] = await Promise.all([
+      options.cache.get<{ at: number }>(unsuitableKey(identity)),
+      options.cache.get<{ at: number }>(failureKey(identity)),
+    ]);
+    const now = Date.now();
+    return !(
+      (unsuitable && now - unsuitable.at >= 0 && now - unsuitable.at < DAY) ||
+      (failure && now - failure.at >= 0 && now - failure.at < HOUR)
+    );
+  };
   let next = 0;
   let checkedCompanies = 0;
+  let checkedPublishedBoards = 0;
   const worker = async () => {
     while (next < pending.length && result.boards.length < capacity) {
       const company = pending[next++];
       try {
-        const careersKey = `employers:careers:v1:${company.slug}`;
-        const saved = await options.cache.get<Cached<Careers>>(careersKey);
-        const age = saved ? Date.now() - saved.at : Infinity;
-        if (saved && age >= 0) {
-          // Cached failures/unsupported boards do not consume this run's
-          // research budget, so repeated runs reach additional employers.
-          if ("error" in saved && age < HOUR) continue;
-          if ("value" in saved && age < 7 * DAY) {
-            if (!saved.value.board) continue;
-            const identity = `${saved.value.board.provider}:${saved.value.board.board.toLowerCase()}`;
-            if (excluded.has(identity)) continue;
-            const unsuitable = await options.cache.get<{ at: number }>(
-              `employers:unsuitable:v1:${hash(identity)}:${preferenceKey}`,
-            );
-            if (
-              unsuitable &&
-              Date.now() - unsuitable.at >= 0 &&
-              Date.now() - unsuitable.at < DAY
-            )
-              continue;
-            const failure = await options.cache.get<{ at: number }>(
-              `employers:board-error:v1:${hash(identity)}`,
-            );
-            if (
-              failure &&
-              Date.now() - failure.at >= 0 &&
-              Date.now() - failure.at < HOUR
-            )
-              continue;
-          }
+        let careers: Careers;
+        if ("careers" in company) {
+          if (checkedPublishedBoards >= MAX_PUBLISHED_BOARDS) continue;
+          if (!(await canCheckBoard(company.careers.board))) continue;
+          if (checkedPublishedBoards >= MAX_PUBLISHED_BOARDS) continue;
+          checkedPublishedBoards++;
+          careers = company.careers;
+        } else {
+          const careersKey = `employers:careers:v2:${company.slug}`;
+          const saved = await options.cache.get<Cached<Careers>>(careersKey);
+          const age = saved ? Date.now() - saved.at : Infinity;
+          if (saved && age >= 0 && "error" in saved && age < HOUR) continue;
+          const known =
+            saved && age >= 0 && age < 7 * DAY && "value" in saved
+              ? saved.value
+              : null;
+          // Skip recent dead ends before spending the website research budget.
+          if (known && (!known.board || !(await canCheckBoard(known.board))))
+            continue;
+          if (checkedCompanies >= MAX_COMPANIES) return;
+          checkedCompanies++;
+          await options.onProgress?.(`Checking ${company.name}’s careers page.`);
+          careers =
+            known ??
+            (await cached(options.cache, careersKey, 7 * DAY, async () => {
+              const website = await companyWebsite(company.slug);
+              return website
+                ? inspectCareers(website)
+                : { website: null, board: null };
+            }));
+          if (!known && careers.board && !(await canCheckBoard(careers.board)))
+            continue;
         }
-        if (checkedCompanies >= MAX_COMPANIES) return;
-        checkedCompanies++;
-        await options.onProgress?.(`Checking ${company.name}’s careers page.`);
-        const careers = await cached(
-          options.cache,
-          careersKey,
-          7 * DAY,
-          async () => {
-            const website = await companyWebsite(company.slug);
-            return website
-              ? inspectCareers(website)
-              : { website: null, board: null };
-          },
-        );
-        if (!careers.board) continue;
-        const identity = `${careers.board.provider}:${careers.board.board.toLowerCase()}`;
+        if (!careers.board || result.boards.length >= capacity) continue;
+        const identity = sourceIdentity(careers.board);
         if (excluded.has(identity)) continue;
         excluded.add(identity);
-        const failureKey = `employers:board-error:v1:${hash(identity)}`;
-        const failure = await options.cache.get<{ at: number; error: string }>(
-          failureKey,
-        );
-        if (
-          failure &&
-          Date.now() - failure.at >= 0 &&
-          Date.now() - failure.at < HOUR
-        )
-          throw new Error(failure.error);
+        const headquarters =
+          "careers" in company ? company.headquarters : undefined;
         const source = {
           ...normalizeSource({
             id: `auto-${hash(identity)}`,
             label: company.name,
             companyName: company.name,
-            companyCountry: "Unknown",
+            companyCountry: headquarters?.country ?? "Unknown",
+            countrySource: headquarters?.source,
             ...careers.board,
             enabled: true,
           }),
           discoveredFrom: company.discoveredFrom,
           discoveredAt: new Date().toISOString(),
         };
+        await options.onProgress?.(`Checking ${company.name}’s job board.`);
         result.boardsChecked++;
         let opportunities: Opportunity[];
         try {
@@ -566,37 +592,24 @@ export async function discoverEmployerBoards(
           );
           // Runtime cache payloads are NOT NULL. Expire the prior failure
           // explicitly instead of writing a null payload to clear it.
-          await options.cache.set(failureKey, { at: 0, error: "" });
+          await options.cache.set(failureKey(identity), { at: 0, error: "" });
         } catch (error) {
-          await options.cache.set(failureKey, {
+          await options.cache.set(failureKey(identity), {
             at: Date.now(),
             error: errorText(error),
           });
           throw error;
         }
-        const relevant = opportunities.some((op) => {
-          const assessment = assessOpportunity(
-            op,
-            workspace.profile,
-            workspace.preferences,
-          );
-          return (
-            matchesTargetRole(
-              op.title,
-              workspace.preferences.roles,
-              op.company,
-            ) &&
-            assessment.geography?.status === "eligible" &&
-            assessment.blockers.length === 0
-          );
-        });
+        const relevant = opportunities.some(
+          (op) =>
+            matchesTargetRole(op.title, workspace.preferences.roles, op.company) &&
+            assessOpportunity(op, workspace.profile, workspace.preferences)
+              .blockers.length === 0,
+        );
         if (relevant && result.boards.length < capacity)
           result.boards.push({ source, opportunities });
         if (!relevant)
-          await options.cache.set(
-            `employers:unsuitable:v1:${hash(identity)}:${preferenceKey}`,
-            { at: Date.now() },
-          );
+          await options.cache.set(unsuitableKey(identity), { at: Date.now() });
       } catch (error) {
         result.errors.push(`${company.name}: ${errorText(error)}`);
       }

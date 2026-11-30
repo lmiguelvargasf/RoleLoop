@@ -4,7 +4,17 @@ import {
   employerBoardFromUrl,
 } from "../src/domain/employer-discovery.js";
 import { safeFetchText } from "../src/domain/connectors.js";
+import { assessOpportunity } from "../src/domain/rules.js";
 import { demoWorkspace } from "./fixtures.js";
+
+const { publishedBoards } = vi.hoisted(() => ({
+  publishedBoards: [] as Array<
+    (typeof import("../src/domain/employer-board-leads.js").employerBoardLeads)[number]
+  >,
+}));
+vi.mock("../src/domain/employer-board-leads.js", () => ({
+  employerBoardLeads: publishedBoards,
+}));
 
 vi.mock("../src/domain/connectors.js", async (original) => ({
   ...(await original<typeof import("../src/domain/connectors.js")>()),
@@ -78,7 +88,7 @@ const companyResponse = (
 
 function setup(
   options: {
-    jobs?: () => Record<string, unknown>[];
+    jobs?: (page: string | null) => Record<string, unknown>[];
     company?: () => Response;
     listings?: () => Record<string, unknown>[];
     html?: string;
@@ -86,10 +96,12 @@ function setup(
 ) {
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
-    if (url.hostname === "himalayas.app")
+    if (url.hostname === "himalayas.app") {
+      const page = url.searchParams.get("page");
       return new Response(
-        JSON.stringify({ jobs: options.jobs?.() ?? [directoryJob()] }),
+        JSON.stringify({ jobs: options.jobs?.(page) ?? (page === "1" ? [directoryJob()] : []) }),
       );
+    }
     if (url.hostname === "mcp.himalayas.app") {
       const body = JSON.parse(String(init?.body));
       expect(body.params.name).toBe("get_company_details");
@@ -114,6 +126,7 @@ function setup(
 }
 
 beforeEach(() => {
+  publishedBoards.length = 0;
   vi.mocked(safeFetchText).mockReset();
 });
 afterEach(() => {
@@ -122,6 +135,89 @@ afterEach(() => {
 });
 
 describe("employer discovery", () => {
+  it("checks published Lever and Ashby boards even when the directory fails", async () => {
+    publishedBoards.push(
+      { name: "Acme", boardUrl: "https://jobs.ashbyhq.com/acme" },
+      {
+        name: "Direct employer",
+        boardUrl: "https://jobs.lever.co/direct-employer",
+        headquarters: { country: "United States", source: "https://direct.example/about" },
+      },
+    );
+    const fetchMock = setup();
+    const defaultFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "himalayas.app") return new Response(null, { status: 429 });
+      if (url.hostname === "api.lever.co") {
+        expect(url.pathname).toBe("/v0/postings/direct-employer");
+        return Response.json([
+          {
+            id: "lever-one",
+            text: "Software Engineer",
+            workplaceType: "remote",
+            categories: { location: "Remote worldwide" },
+            hostedUrl: "https://jobs.lever.co/direct-employer/lever-one",
+            createdAt: Date.now(),
+          },
+        ]);
+      }
+      return defaultFetch(input, init);
+    });
+    const state = workspace();
+    state.preferences.minimumSalary = 0;
+    const result = await discoverEmployerBoards(state, { cache: memoryCache() });
+    expect(result).toMatchObject({
+      companiesFound: 2,
+      boardsChecked: 2,
+      errors: ["Employer directory returned HTTP 429."],
+    });
+    expect(result.boards).toHaveLength(2);
+    expect(result.boards).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        source: expect.objectContaining({
+          provider: "ashby",
+          discoveredFrom: "https://jobs.ashbyhq.com/acme",
+        }),
+      }),
+      expect.objectContaining({
+        source: expect.objectContaining({
+          provider: "lever",
+          companyCountry: "United States",
+          countrySource: "https://direct.example/about",
+        }),
+        opportunities: [expect.objectContaining({ source: "lever" })],
+      }),
+    ]));
+    expect(safeFetchText).not.toHaveBeenCalled();
+  });
+
+  it("rotates published boards and respects paused and removed sources", async () => {
+    publishedBoards.push(...Array.from({ length: 9 }, (_, index) => ({
+      name: `Employer ${index}`,
+      boardUrl: `https://jobs.ashbyhq.com/employer-${index}`,
+    })));
+    const fetchMock = setup({ jobs: () => [], listings: () => [] });
+    const state = workspace();
+    state.sources.push({
+      id: "paused-employer",
+      label: "Custom label",
+      provider: "ashby",
+      board: "employer-3",
+      enabled: false,
+    });
+    const result = await discoverEmployerBoards(state, {
+      cache: memoryCache(),
+      excludeIdentities: ["ashby:employer-4"],
+      roleOffset: 3,
+    });
+    expect(result.boardsChecked).toBe(6);
+    expect(fetchMock.mock.calls.flatMap(([input]) => {
+      const url = new URL(input);
+      return url.hostname === "api.ashbyhq.com" ? [url.pathname.split("/").at(-1)] : [];
+    })).toEqual(["employer-5", "employer-6", "employer-7", "employer-8", "employer-0", "employer-1"]);
+  });
+
   it("rotates a bounded role window and interleaves employer research", async () => {
     const state = workspace();
     state.preferences.roles = ["Software Engineer", "Backend Engineer", "Frontend Engineer", "Mobile Engineer"];
@@ -132,6 +228,7 @@ describe("employer discovery", () => {
       const url = new URL(input);
       if (url.hostname === "himalayas.app") {
         const role = url.searchParams.get("q")!;
+        if (url.searchParams.get("page") === "2") return Response.json({ jobs: [] });
         requestedRoles.push(role);
         return new Response(JSON.stringify({ jobs: Array.from({ length: 8 }, (_, i) => ({
           ...directoryJob(`${role.toLowerCase().replaceAll(" ", "-")}-${i}`), title: role,
@@ -149,6 +246,29 @@ describe("employer discovery", () => {
     expect(inspected.filter(value => value.startsWith("mobile"))).toHaveLength(4);
   });
 
+  it("checks the next directory page after a short page", async () => {
+    setup({ jobs: (page) => page === "1"
+      ? [{ ...directoryJob("unrelated"), title: "Accountant" }]
+      : [directoryJob()] });
+    const result = await discoverEmployerBoards(workspace(), { cache: memoryCache() });
+    expect(result.companiesFound).toBe(1);
+    expect(result.boards.map(({ source }) => source.board)).toEqual(["acme"]);
+  });
+
+  it("retains first-page employer leads when the second page is rate limited", async () => {
+    const fetchMock = setup();
+    const defaultFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "himalayas.app" && url.searchParams.get("page") === "2")
+        return new Response(null, { status: 429 });
+      return defaultFetch(input, init);
+    });
+    const result = await discoverEmployerBoards(workspace(), { cache: memoryCache() });
+    expect(result.errors).toEqual(["Employer directory returned HTTP 429."]);
+    expect(result.boards.map(({ source }) => source.board)).toEqual(["acme"]);
+  });
+
   it("sends the optional key only to the Himalayas REST API", async () => {
     const fetchMock = setup();
     const cache = memoryCache();
@@ -161,7 +281,7 @@ describe("employer discovery", () => {
     });
     expect(result.errors).toEqual([]);
     expect(result.boards).toHaveLength(1);
-    expect(fetchMock.mock.calls).toHaveLength(3);
+    expect(fetchMock.mock.calls).toHaveLength(4);
     for (const [input, init] of fetchMock.mock.calls) {
       const url = new URL(input);
       const authorization = new Headers(init?.headers).get("Authorization");
@@ -319,13 +439,6 @@ describe("employer discovery", () => {
       },
     },
     {
-      name: "remote role with no hiring-country evidence",
-      patch: {
-        location: "Remote",
-        descriptionPlain: "Build software for our global customers.",
-      },
-    },
-    {
       name: "US-only role",
       patch: {
         location: "Remote United States only",
@@ -373,8 +486,23 @@ describe("employer discovery", () => {
     expect(result.boards).toEqual([]);
   });
 
+  it("accepts a matching remote posting with an unresolved hiring country for review", async () => {
+    setup({ listings: () => [posting({
+      location: "Remote",
+      descriptionPlain: "Build software for our global customers.",
+    })] });
+    const state = workspace();
+    const result = await discoverEmployerBoards(state, { cache: memoryCache() });
+    expect(result.boards).toHaveLength(1);
+    const [job] = result.boards[0].opportunities;
+    expect(assessOpportunity(job, state.profile, state.preferences)).toMatchObject({
+      blockers: [],
+      geography: { status: "review" },
+    });
+  });
+
   it("applies current strict date and missing-pay preferences before following", async () => {
-    setup({
+    const fetchMock = setup({
       listings: () => [
         posting({ publishedAt: "2020-01-01T00:00:00Z", compensation: {} }),
       ],
@@ -385,6 +513,7 @@ describe("employer discovery", () => {
     expect(
       (await discoverEmployerBoards(state, { cache: memoryCache() })).boards,
     ).toEqual([]);
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get("sort")).toBe("recent");
   });
 
   it("reuses metadata but checks live openings and changed preferences on every run", async () => {
@@ -403,7 +532,7 @@ describe("employer discovery", () => {
       fetchMock.mock.calls.filter(([url]) =>
         url.startsWith("https://himalayas.app/"),
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       fetchMock.mock.calls.filter(([url]) =>
         url.startsWith("https://mcp.himalayas.app/"),
@@ -813,6 +942,50 @@ describe("employer discovery", () => {
 });
 
 describe("observed employer board links", () => {
+  it("imports Lever jobs from a public Postings API embed", async () => {
+    const fetchMock = setup();
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname !== "api.lever.co") return original(input, init);
+      expect(url.pathname).toBe("/v0/postings/acme");
+      expect(url.searchParams.get("mode")).toBe("json");
+      expect(url.searchParams.has("resize")).toBe(false);
+      return Response.json([{
+        id: "role-1",
+        text: "Software Engineer",
+        categories: { location: "Remote worldwide" },
+        descriptionPlain: "Direct employer description. Work remotely worldwide.",
+        hostedUrl: "https://jobs.lever.co/acme/role-1",
+        workplaceType: "remote",
+        salaryRange: { min: 100000, max: 140000, currency: "USD", interval: "per year" },
+      }]);
+    });
+    vi.mocked(safeFetchText).mockImplementation(async (url) => ({
+      url,
+      text: new URL(url).pathname === "/"
+        ? '<a href="/team">View openings</a>'
+        : '<iframe src="about:blank" data-src="//api.lever.co/v0/postings/acme?mode=iframe&amp;resize=https://acme.example/resize"></iframe>',
+    }));
+    const result = await discoverEmployerBoards(workspace(), { cache: memoryCache() });
+    expect(result.errors).toEqual([]);
+    expect(result.boards).toHaveLength(1);
+    expect(result.boards[0]).toMatchObject({
+      source: { provider: "lever", board: "acme" },
+      opportunities: [{ source: "lever", url: "https://jobs.lever.co/acme/role-1" }],
+    });
+  });
+
+  it("recognizes a board explicitly named in Ashby embed settings", async () => {
+    setup({
+      html: '<div id="ashby_embed"></div><script>window.__Ashby = { settings: { ashbyBaseJobBoardUrl: "https://jobs.ashbyhq.com/acme" } };</script>',
+    });
+    const result = await discoverEmployerBoards(workspace(), { cache: memoryCache() });
+    expect(result.errors).toEqual([]);
+    expect(result.boards).toHaveLength(1);
+    expect(result.boards[0].source).toMatchObject({ provider: "ashby", board: "acme" });
+  });
+
   it.each([
     [
       "https://jobs.ashbyhq.com/kraken.com/job-id",
@@ -821,6 +994,14 @@ describe("observed employer board links", () => {
     [
       "https://jobs.lever.co/superside",
       { provider: "lever", board: "superside" },
+    ],
+    [
+      "https://api.lever.co/v0/postings/superside?mode=iframe",
+      { provider: "lever", board: "superside" },
+    ],
+    [
+      "https://api.ashbyhq.com/posting-api/job-board/kraken.com?includeCompensation=true",
+      { provider: "ashby", board: "kraken.com" },
     ],
     [
       "https://job-boards.greenhouse.io/mozilla/jobs/123",
@@ -843,6 +1024,9 @@ describe("observed employer board links", () => {
     "https://jobs.ashbyhq.com.evil.example/acme",
     "https://jobs.ashbyhq.com/acme%2Fother",
     "https://jobs.ashbyhq.com:8443/acme",
+    "https://api.ashbyhq.com/jobPosting.list?jobBoard=acme",
+    "https://api.lever.co/v0/postings/",
+    "https://api.lever.co.evil.example/v0/postings/acme",
     "http://jobs.lever.co/acme",
     "https://user:password@jobs.lever.co/acme",
     "https://boards.greenhouse.io/embed/job_board",

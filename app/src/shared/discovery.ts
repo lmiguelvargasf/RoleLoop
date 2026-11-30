@@ -246,23 +246,66 @@ export function sourceKind(
       ? "job_feed"
       : "company_board";
 }
+
+type CompanyBoard = {
+  provider: "ashby" | "greenhouse" | "lever";
+  board: string;
+};
+
+export function companyBoardFromUrl(url: URL): CompanyBoard | null {
+  if (url.protocol !== "https:" || url.username || url.password || url.port)
+    return null;
+
+  const [first = ""] = url.pathname.split("/").filter(Boolean);
+  let provider: CompanyBoard["provider"];
+  let board = first;
+  switch (url.hostname) {
+    case "jobs.ashbyhq.com":
+      provider = "ashby";
+      break;
+    case "api.ashbyhq.com":
+      provider = "ashby";
+      board = /^\/posting-api\/job-board\/([^/]+)\/?$/.exec(url.pathname)?.[1] ?? "";
+      break;
+    case "jobs.lever.co":
+      provider = "lever";
+      break;
+    case "api.lever.co":
+      provider = "lever";
+      board = /^\/v0\/postings\/([^/]+)(?:\/[^/]+)?\/?$/.exec(url.pathname)?.[1] ?? "";
+      break;
+    case "boards.greenhouse.io":
+    case "job-boards.greenhouse.io":
+      provider = "greenhouse";
+      if (first === "embed") {
+        if (!/^\/embed\/job_(?:board(?:\/js)?|app)\/?$/.test(url.pathname))
+          return null;
+        board = url.searchParams.get("for") ?? "";
+      }
+      break;
+    default:
+      return null;
+  }
+
+  try {
+    if (provider !== "greenhouse" || first !== "embed")
+      board = decodeURIComponent(board);
+  } catch {
+    return null;
+  }
+  return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(board)
+    ? { provider, board }
+    : null;
+}
+
 export function normalizeSource(source: Source): Source {
   let board = source.board.trim();
   let provider = source.provider;
   if (/^https:\/\//i.test(board)) {
-    const url = new URL(board);
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (url.hostname === "jobs.ashbyhq.com") provider = "ashby";
-    else if (
-      ["boards.greenhouse.io", "job-boards.greenhouse.io"].includes(
-        url.hostname,
-      )
-    )
-      provider = "greenhouse";
-    else if (url.hostname === "jobs.lever.co") provider = "lever";
-    else
+    const observed = companyBoardFromUrl(new URL(board));
+    if (!observed)
       throw new Error("Use an Ashby, Greenhouse or Lever company board URL.");
-    board = parts[0] ?? "";
+    ({ board, provider } = observed);
   }
   if (
     !["hackernews", "seedcamp", "jobicy", "weworkremotely", "himalayas"].includes(

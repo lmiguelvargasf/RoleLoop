@@ -340,8 +340,8 @@ integration(
           id: randomUUID(),
           sourceId: source.id,
           sourceKey: `test:${randomUUID()}`,
-          salaryMax: 1,
-          salaryMin: 1,
+          salaryMax: 140000,
+          salaryMin: 120000,
         },
       ]);
       const run = {
