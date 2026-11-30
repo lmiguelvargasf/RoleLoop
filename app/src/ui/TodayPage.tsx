@@ -12,6 +12,7 @@ import {
   type TodayAction,
 } from "../shared/today";
 import { ApplicationPreparation } from "./ApplicationPreparation";
+import { JobPriorityBadge } from "./JobPriorityBadge";
 import { safeUrl } from "./api";
 import "./today.css";
 
@@ -154,14 +155,19 @@ export function TodayPage({
           <ul className="today-application-list">
             {selected.slice(0, 3).map((opportunity) => (
               <li key={opportunity.id}>
-                <button
-                  type="button"
-                  className="today-opportunity-title"
-                  onClick={() => onOpenOpportunity(opportunity)}
-                >
-                  {opportunity.company}
-                  <span>{opportunity.title}</span>
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    className="today-opportunity-title"
+                    onClick={() => onOpenOpportunity(opportunity)}
+                  >
+                    {opportunity.company}
+                    <span>{opportunity.title}</span>
+                  </button>
+                  <JobPriorityBadge
+                    fit={recommendationForJob(opportunity, data.preferences)}
+                  />
+                </div>
                 <ApplicationPreparation
                   opportunity={opportunity}
                   drafts={data.drafts}
@@ -198,7 +204,10 @@ export function TodayPage({
                 <li key={opportunity.id}>
                   <div className="today-recommendation-content">
                     <p className="today-company">{opportunity.company}</p>
-                    <h3>{opportunity.title}</h3>
+                    <div className="today-recommendation-title">
+                      <h3>{opportunity.title}</h3>
+                      <JobPriorityBadge fit={fit} />
+                    </div>
                     <p className="today-job-meta">
                       <span>
                         {recency.band === "unknown"

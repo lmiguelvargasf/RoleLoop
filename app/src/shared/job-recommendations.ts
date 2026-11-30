@@ -4,6 +4,11 @@ import {
   type GeographyAssessment,
 } from "../domain/geography.js";
 import { matchesTargetRole } from "./discovery.js";
+import {
+  employerMarketPriority,
+  exceptionalPublishedSalary,
+  type JobPriority,
+} from "./job-priority.js";
 import type { Opportunity, Preferences } from "./types.js";
 
 export const JOB_RECOMMENDATION_RULES_VERSION = 16;
@@ -103,7 +108,7 @@ function currentGeography(
   return value;
 }
 
-export type JobRecommendation = {
+export type JobRecommendation = JobPriority & {
   recommendable: boolean;
   reason: string;
   question?: string;
@@ -158,7 +163,9 @@ export function recommendationForJob(
   );
   const { score, fitLabel } = requiredQualificationFit(opportunity);
   const complete = score !== null;
+  const marketPriority = employerMarketPriority(opportunity);
   const result: JobRecommendation = {
+    ...marketPriority,
     recommendable: false,
     reason:
       "Your experience has not been evaluated against the required qualifications.",
@@ -313,6 +320,27 @@ export function recommendationForJob(
     (complete
       ? score! >= preferences.essentialMatch
       : coverage >= preferences.essentialMatch && completeness >= 0.5);
+  const exceptionalFit =
+    recommendable &&
+    score !== null &&
+    score >= 90 &&
+    geography.status === "eligible" &&
+    quality.assessedRequired === required.length &&
+    supported.length === required.length &&
+    !quality.failureReason &&
+    !condition &&
+    !salaryQuestion;
+  const exceptionalSalary = exceptionalFit
+    ? exceptionalPublishedSalary(opportunity, preferences)
+    : null;
+  const priority: JobPriority =
+    exceptionalSalary === null || score === null
+      ? marketPriority
+      : {
+          priority: "dream_job",
+          priorityReason: `${Math.round(score)}% required match and a published base salary starting at USD ${exceptionalSalary.toLocaleString("en-US")} per year.`,
+          prioritySource: null,
+        };
   const firstSupport =
     supported.find(
       (match) =>
@@ -334,6 +362,7 @@ export function recommendationForJob(
     firstSupport &&
     firstSentence(firstSupport.requirement).replace(/[.!]$/, "");
   return {
+    ...priority,
     recommendable,
     reason:
       summary && summary.length <= 350

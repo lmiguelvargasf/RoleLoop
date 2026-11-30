@@ -30,6 +30,165 @@ function setup(patch: Partial<Opportunity> = {}) {
   };
 }
 
+function assessSemanticFit(candidate: ReturnType<typeof setup>) {
+  const { job, workspace } = candidate;
+  job.assessment = assessOpportunity(
+    job,
+    workspace.profile,
+    workspace.preferences,
+    now,
+    job.requirements.map((requirement) => ({
+      requirementId: requirement.id,
+      requirement: requirement.text,
+      essential: requirement.essential,
+      evidenceIds: [requirement.id === "ns-1" ? "demo-e1" : "demo-e2"],
+      status: "matched" as const,
+      explanation: "Verified CV work supports the requirement.",
+    })),
+  );
+}
+
+describe("job priority", () => {
+  it.each([
+    "We are headquartered in Seattle, WA.",
+    "Northstar Tools is based in Miami, FL.",
+    "Headquarters: SF",
+    "Headquarters: NYC",
+    "We are headquartered in San Jose, CA.",
+  ])("flags a stated employer base with undisclosed salary: %s", (description) => {
+    const candidate = setup({ description, salaryMin: null, salaryMax: null });
+    expect(candidate.result()).toMatchObject({
+      priority: "high_priority",
+      priorityReason: expect.any(String),
+    });
+  });
+
+  it.each([
+    "We are based in Austin, Minnesota.",
+    "We are headquartered in San José, Costa Rica.",
+    "A client is headquartered in Seattle.",
+  ])("ignores other places and employers: %s", (description) => {
+    expect(setup({ description }).result().priority).toBeNull();
+  });
+
+  it("recognizes a verified company board even without an HQ statement", () => {
+    const candidate = setup({
+      company: "fal",
+      source: "ashby",
+      sourceKey: "ashby:fal-ai:opening-123",
+      description: "Build production systems.",
+    });
+    expect(candidate.result()).toMatchObject({
+      priority: "high_priority",
+      priorityReason: expect.stringContaining("San Francisco"),
+      prioritySource: expect.stringMatching(/^https:\/\/fal\.ai\//),
+    });
+  });
+
+  it("keeps a market flag when the role is excluded and ignores role and office locations", () => {
+    const candidate = setup({
+      location: "San Francisco, CA",
+      remoteScope: "onsite",
+      description: "The role is based in San Francisco. We have an office in Seattle.",
+    });
+    expect(candidate.result()).toMatchObject({
+      priority: null,
+      recommendable: false,
+    });
+
+    candidate.job.description =
+      "We are headquartered in Seattle. This role is onsite in San Francisco.";
+    candidate.assess();
+    expect(candidate.result()).toMatchObject({
+      priority: "high_priority",
+      recommendable: false,
+    });
+  });
+
+  it("uses Dream Job for proven fit and a standout monthly salary floor", () => {
+    const candidate = setup({
+      description:
+        "We are headquartered in Austin, TX. Fully remote worldwide.",
+      salaryMin: 10000,
+      salaryMax: 14000,
+      salaryPeriod: "month",
+    });
+    expect(candidate.result().priority).toBe("high_priority");
+    assessSemanticFit(candidate);
+    expect(candidate.result()).toMatchObject({
+      priority: "dream_job",
+      priorityReason: expect.any(String),
+      recommendable: true,
+      score: 100,
+    });
+  });
+
+  it.each<Partial<Opportunity>>([
+    { salaryMin: 115000 }, // Clears the minimum premium but misses the target.
+    { salaryMin: null },
+    { salaryCurrency: "CAD" },
+    { salaryPeriod: "unknown" },
+    { description: "Fully remote worldwide. Pay varies by location." },
+    { description: "Fully remote worldwide. Base salary is for U.S. candidates." },
+    {
+      description: "Build production systems.",
+      location: "Remote",
+      remoteScope: "unknown",
+    },
+  ])("requires applicable pay and confirmed eligibility for Dream Job: %j", (patch) => {
+    const candidate = setup({ salaryMin: 120000, ...patch });
+    assessSemanticFit(candidate);
+    expect(candidate.result().score).toBe(100);
+    expect(candidate.result().priority).toBeNull();
+  });
+
+  it("requires evidence for every essential qualification and a positive salary benchmark", () => {
+    const candidate = setup({ salaryMin: 120000 });
+    assessSemanticFit(candidate);
+    expect(candidate.result().priority).toBe("dream_job");
+
+    candidate.job.assessment!.matches[0].evidenceIds = [];
+    expect(candidate.result().priority).toBeNull();
+
+    assessSemanticFit(candidate);
+    candidate.workspace.preferences.minimumSalary = 0;
+    candidate.workspace.preferences.targetSalary = null;
+    expect(candidate.result().priority).toBeNull();
+  });
+
+  it("orders recommended jobs by priority ahead of ordinary fit order", () => {
+    const ordinary = setup({ id: "a-ordinary" });
+    assessSemanticFit(ordinary);
+    const highPriority = setup({
+      id: "b-market",
+      description: "We are headquartered in Seattle. Fully remote worldwide.",
+    });
+    const dream = setup({ id: "c-dream", salaryMin: 120000 });
+    assessSemanticFit(dream);
+    const outsideTarget = setup({ id: "d-outside-target", title: "Civil Engineer" });
+    const excluded = setup({
+      id: "e-excluded-market",
+      description: "We are headquartered in Seattle.",
+      salaryMin: 20000,
+      salaryMax: 30000,
+    });
+
+    expect(
+      orderOpportunities(
+        [ordinary.job, highPriority.job, dream.job, excluded.job, outsideTarget.job],
+        dream.workspace.preferences,
+        now,
+      ).map((opportunity) => opportunity.id),
+    ).toEqual([
+      "c-dream",
+      "b-market",
+      "a-ordinary",
+      "d-outside-target",
+      "e-excluded-market",
+    ]);
+  });
+});
+
 describe("practical job recommendations", () => {
   it("explains semantic fit with the concrete career summary", () => {
     const candidate = setup();

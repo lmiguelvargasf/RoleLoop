@@ -151,6 +151,41 @@ describe("Today interface", () => {
     expect(html).not.toContain("Your experience supports:");
   });
 
+  it("shows both priority labels in the job sections", () => {
+    const { profile, preferences } = demoWorkspace();
+    const highPriority = demoOpportunities(now)[0];
+    highPriority.description +=
+      "\nNorthstar Tools is headquartered in San Francisco, California.";
+    highPriority.assessment = assessOpportunity(
+      highPriority,
+      profile,
+      preferences,
+      now,
+    );
+    const dreamJob = {
+      ...highPriority,
+      id: "dream-job",
+      description:
+        highPriority.description +
+        "\nAnnual base salary for this fully remote role is USD 250,000–300,000.",
+      salaryMin: 250_000,
+      salaryMax: 300_000,
+      application: applicationProgressFor(highPriority, "saved"),
+    };
+    dreamJob.assessment = assessOpportunity(
+      dreamJob,
+      profile,
+      preferences,
+      now,
+      highPriority.assessment.matches,
+    );
+    const html = renderToStaticMarkup(
+      <TodayPage {...props} data={data([highPriority, dreamJob])} />,
+    );
+    expect(html).toContain(">High Priority</span>");
+    expect(html).toContain(">Dream Job</span>");
+  });
+
   it("reveals a due follow-up while leaving future follow-ups on the board", () => {
     const [first] = demoOpportunities(now);
     const due = {

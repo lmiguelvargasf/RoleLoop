@@ -211,6 +211,7 @@ export function orderOpportunities(
   now = new Date(),
 ): Opportunity[] {
   const window = dateWindow(prefs, now);
+  const jobPriorityRank = { dream_job: 2, high_priority: 1 };
   const freshness = (op: Opportunity) => {
     if (!op.publishedAt) return 0;
     const day = localDay(new Date(op.publishedAt));
@@ -225,13 +226,16 @@ export function orderOpportunities(
   return opportunities
     .map((op) => {
       const industry = industryPriorityBoost(op, prefs);
+      const job = op.kind === "job" ? recommendationForJob(op, prefs) : null;
       return {
         op,
         rank: rank(op),
         industry,
         priorityScore: (op.assessment?.score || 0) + industry,
         freshness: freshness(op),
-        job: op.kind === "job" ? recommendationForJob(op, prefs) : null,
+        job,
+        jobPriority:
+          job?.recommendable && job.priority ? jobPriorityRank[job.priority] : 0,
       };
     })
     .sort((a, b) => {
@@ -239,6 +243,7 @@ export function orderOpportunities(
       if (a.job && b.job)
         return (
           Number(b.job.recommendable) - Number(a.job.recommendable) ||
+          b.jobPriority - a.jobPriority ||
           b.job.rankScore - a.job.rankScore ||
           b.job.preferredScore - a.job.preferredScore ||
           b.freshness - a.freshness ||

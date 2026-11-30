@@ -10,10 +10,14 @@ import {
   type ApplicationStatus,
 } from "../shared/application-board";
 import { followUpDue } from "../shared/discovery";
-import { requiredQualificationFit } from "../shared/job-recommendations";
+import {
+  requiredQualificationFit,
+  type JobRecommendation,
+} from "../shared/job-recommendations";
 import { formatOpportunitySalary } from "../shared/salary";
 import { write } from "./api";
 import { ApplicationPreparation } from "./ApplicationPreparation";
+import { JobPriorityBadge } from "./JobPriorityBadge";
 import "./ApplicationsBoard.css";
 
 const dragType = "application/x-roleloop-opportunity";
@@ -27,6 +31,7 @@ const emptyColumns: Record<ApplicationColumnId, string> = {
 
 export function ApplicationsBoard({
   opportunities,
+  recommendations,
   drafts = [],
   runs = [],
   busy,
@@ -34,6 +39,7 @@ export function ApplicationsBoard({
   onSelect,
 }: {
   opportunities: Opportunity[];
+  recommendations?: ReadonlyMap<string, JobRecommendation>;
   drafts?: Draft[];
   runs?: Run[];
   busy: boolean;
@@ -268,6 +274,7 @@ export function ApplicationsBoard({
                         >
                           {op.title}
                         </button>
+                        <JobPriorityBadge fit={recommendations?.get(op.id)} />
                         <dl className="application-card-metrics">
                           <div className="application-card-salary">
                             <dt>

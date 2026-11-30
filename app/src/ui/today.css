@@ -173,7 +173,15 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 1.5;
+}
+.today-recommendation-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-top: 3px;
+}
+.today-application-list .job-priority-badge {
+  margin-top: 6px;
 }
 .today-job-meta {
   display: flex;

@@ -81,6 +81,7 @@ import {
   outreachProgressFor,
 } from "../shared/outreach-board";
 import { JobFitDetails } from "./JobFitDetails";
+import { JobPriorityBadge } from "./JobPriorityBadge";
 import {
   JobHiringLocation,
   JobLocationDetails,
@@ -849,6 +850,17 @@ function Opportunities({
             {kind === "startup" ? "Startup prospect" : chosen.company}
           </span>
           <h2>{kind === "startup" ? chosen.company : chosen.title}</h2>
+          {chosenFit?.priority && (
+            <div className="job-priority-detail">
+              <JobPriorityBadge fit={chosenFit} />
+              {chosenFit.priorityReason && <p>{chosenFit.priorityReason}</p>}
+              {chosenFit.prioritySource && (
+                <External url={chosenFit.prioritySource}>
+                  Headquarters source
+                </External>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {kind === "job" && board && (
@@ -1201,6 +1213,7 @@ function Opportunities({
         ) : (
           <ApplicationsBoard
             opportunities={all}
+            recommendations={recommendations}
             drafts={data.drafts}
             runs={data.runs}
             busy={busy}
@@ -1451,6 +1464,7 @@ function Opportunities({
                           {o.isDemo && <span className="demo-tag">SAMPLE</span>}
                         </span>
                         <strong>{o.title}</strong>
+                        <JobPriorityBadge fit={recommendations.get(o.id)} />
                       </>
                     )}
                     {kind === "job" &&

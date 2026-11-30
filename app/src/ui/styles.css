@@ -4210,6 +4210,18 @@ summary.source-editor-top::before {
 .job-inspector .company-name {
   font-size: 12px;
 }
+.job-priority-detail {
+  margin-top: 8px;
+}
+.job-priority-detail p {
+  margin-top: 4px;
+  color: #52677c;
+  font-size: 12px;
+}
+.job-priority-detail .text-link {
+  margin-top: 4px;
+  font-size: 12px;
+}
 .job-inspector .detail-grid {
   gap: 16px 24px;
 }
