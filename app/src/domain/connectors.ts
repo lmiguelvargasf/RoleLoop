@@ -549,7 +549,7 @@ export function remoteScope(text: string): Opportunity["remoteScope"] {
   if (
     clauses.some((clause) => {
       const worldwide = clause.match(
-        /\bremote(?:\s+(?:role|position|work|working|opportunity|job))?\s*[-–—,:()]*\s*(?:(?:from|across|in)\s+)?(?:worldwide|globally|anywhere(?!\s+(?:in|within|across|throughout)\s+(?!(?:the\s+)?world\b)))\b|\bwork(?:\s+remotely)?\s+from\s+anywhere\s+in\s+the\s+world\b|^(?:worldwide|global)[ -]+remote(?:\s+(?:role|position|job|work))?$/i,
+        /\bremote(?:\s+(?:role|position|work|working|opportunity|job))?\s*[-–—,:()]*\s*(?:(?:from|across|in)\s+)?(?:worldwide|globally|global(?=[) ]*$)|anywhere(?!\s+(?:in|within|across|throughout)\s+(?!(?:the\s+)?world\b)))\b|\bwork(?:\s+remotely)?\s+from\s+anywhere\s+in\s+the\s+world\b|^(?:worldwide|global)[ -]+remote(?:\s+(?:role|position|job|work))?$/i,
       );
       return (
         worldwide &&

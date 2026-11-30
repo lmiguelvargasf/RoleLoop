@@ -111,7 +111,7 @@ export function FreshnessPreferences({
               {
                 value: "strict",
                 label: "No, exclude older results",
-                description: "Older opportunities are marked Excluded.",
+                description: "New listings dated before your window are skipped, even if they’re still open.",
               },
             ]}
           />

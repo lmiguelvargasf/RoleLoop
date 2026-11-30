@@ -218,6 +218,65 @@ describe("employer discovery", () => {
     })).toEqual(["employer-5", "employer-6", "employer-7", "employer-8", "employer-0", "employer-1"]);
   });
 
+  it("checks Wagmo and fal for Ecuador before the bounded rotating boards", async () => {
+    const catalog = await vi.importActual<
+      typeof import("../src/domain/employer-board-leads.js")
+    >("../src/domain/employer-board-leads.js");
+    publishedBoards.push(...catalog.employerBoardLeads);
+    const fetchMock = setup({ jobs: () => [] });
+    const checkedBoards: string[] = [];
+    const defaultFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "himalayas.app") return defaultFetch(input, init);
+      const board = url.pathname.split("/").at(-1)!;
+      checkedBoards.push(board);
+      if (board !== "wagmo" && board !== "fal-ai")
+        return Response.json(url.hostname === "api.lever.co" ? [] : { jobs: [] });
+      const wagmo = board === "wagmo";
+      return Response.json({
+        jobs: [posting({
+          title: wagmo
+            ? "Senior Software Engineer - LATAM"
+            : "Software Engineer, Distributed Systems",
+          location: wagmo ? "Remote - Latin America" : "Remote - Global",
+          workplaceType: wagmo ? "Remote" : undefined,
+          descriptionPlain: "Build production software.",
+          jobUrl: `https://jobs.ashbyhq.com/${board}/role-1`,
+          publishedAt: new Date(
+            Date.now() - (wagmo ? 47 : 261) * 86400000,
+          ).toISOString(),
+        })],
+      });
+    });
+
+    const state = workspace();
+    state.preferences = {
+      ...state.preferences,
+      roles: ["Senior Software Engineer"],
+      minimumSalary: 108000,
+      lookback: 7,
+      dateMode: "strict",
+    };
+    const options = { cache: memoryCache(), roleOffset: 9 };
+    const strict = await discoverEmployerBoards(state, options);
+    expect(strict.boards).toEqual([]);
+    checkedBoards.length = 0;
+    state.preferences.dateMode = "emphasize";
+    const result = await discoverEmployerBoards(state, options);
+
+    expect(checkedBoards.slice(0, 2)).toEqual(["wagmo", "fal-ai"]);
+    expect(result.boardsChecked).toBe(6);
+    expect(result.boards.map(({ source }) => source.board).sort()).toEqual([
+      "fal-ai",
+      "wagmo",
+    ]);
+    for (const { opportunities } of result.boards) {
+      expect(assessOpportunity(opportunities[0], state.profile, state.preferences))
+        .toMatchObject({ blockers: [], geography: { status: "eligible" } });
+    }
+  });
+
   it("rotates a bounded role window and interleaves employer research", async () => {
     const state = workspace();
     state.preferences.roles = ["Software Engineer", "Backend Engineer", "Frontend Engineer", "Mobile Engineer"];

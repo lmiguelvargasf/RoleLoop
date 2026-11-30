@@ -12,6 +12,14 @@ import { demoWorkspace } from "./fixtures.js";
 afterEach(() => vi.unstubAllGlobals());
 const prefs = demoWorkspace().preferences;
 describe("source normalization", () => {
+  it("recognizes Ashby's Remote - Global location without a workplace flag", () => {
+    expect(remoteScope("Remote - Global\nBuild distributed systems.")).toBe(
+      "worldwide",
+    );
+    expect(remoteScope("Our remote global team serves customers.")).toBe(
+      "unknown",
+    );
+  });
   it("does not trust the Ashby isRemote flag for hybrid jobs", async () => {
     vi.stubGlobal(
       "fetch",

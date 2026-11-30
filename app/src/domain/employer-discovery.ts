@@ -11,6 +11,7 @@ import {
 import type { Opportunity, Source, Workspace } from "../shared/types.js";
 import { discover, isPublicAddress, safeFetchText } from "./connectors.js";
 import { employerBoardLeads } from "./employer-board-leads.js";
+import { isLatam } from "./geography.js";
 import { assessOpportunity, ASSESSMENT_RULES_VERSION } from "./rules.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -449,11 +450,18 @@ export async function discoverEmployerBoards(
       companyNames.add(normalizeName(source.companyName || source.label));
     } catch {}
   }
+  const prioritizeLatinAmerica = isLatam(country);
+  const isPriorityLead = (lead: (typeof employerBoardLeads)[number]) =>
+    prioritizeLatinAmerica && lead.priorityForLatinAmerica;
+  const priorityLeads = employerBoardLeads.filter(isPriorityLead);
+  const rotatingLeads = employerBoardLeads.filter((lead) => !isPriorityLead(lead));
+  const priorityEmployers: PublishedEmployer[] = [];
   const publishedEmployers: PublishedEmployer[] = [];
-  const boardStart = offset % (employerBoardLeads.length || 1);
+  const boardStart = offset % (rotatingLeads.length || 1);
   const boardLeads = [
-    ...employerBoardLeads.slice(boardStart),
-    ...employerBoardLeads.slice(0, boardStart),
+    ...priorityLeads,
+    ...rotatingLeads.slice(boardStart),
+    ...rotatingLeads.slice(0, boardStart),
   ];
   for (const lead of boardLeads) {
     const board = employerBoardFromUrl(lead.boardUrl);
@@ -461,7 +469,8 @@ export async function discoverEmployerBoards(
     if (!board || companyNames.has(name)) continue;
     companyNames.add(name);
     if (excluded.has(sourceIdentity(board))) continue;
-    publishedEmployers.push({
+    const employers = isPriorityLead(lead) ? priorityEmployers : publishedEmployers;
+    employers.push({
       name: lead.name,
       discoveredFrom: lead.boardUrl,
       careers: { website: lead.careersUrl ?? lead.boardUrl, board },
@@ -497,8 +506,12 @@ export async function discoverEmployerBoards(
       const employer = employers[index];
       if (employer) candidates.set(employer.slug, employer);
     }
-  result.companiesFound = publishedEmployers.length + candidates.size;
-  const pending = [...publishedEmployers, ...candidates.values()];
+  const pending = [
+    ...priorityEmployers,
+    ...publishedEmployers,
+    ...candidates.values(),
+  ];
+  result.companiesFound = pending.length;
   const preferenceKey = hash(
     JSON.stringify([ASSESSMENT_RULES_VERSION, workspace.preferences]),
   );
@@ -522,8 +535,8 @@ export async function discoverEmployerBoards(
   let next = 0;
   let checkedCompanies = 0;
   let checkedPublishedBoards = 0;
-  const worker = async () => {
-    while (next < pending.length && result.boards.length < capacity) {
+  const worker = async (end: number) => {
+    while (next < end && result.boards.length < capacity) {
       const company = pending[next++];
       try {
         let careers: Careers;
@@ -615,9 +628,12 @@ export async function discoverEmployerBoards(
       }
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(3, pending.length) }, worker),
-  );
+  const checkThrough = (end: number) =>
+    Promise.all(
+      Array.from({ length: Math.min(3, end - next) }, () => worker(end)),
+    );
+  await checkThrough(priorityEmployers.length);
+  await checkThrough(pending.length);
   result.errors = [...new Set(result.errors)];
   return result;
 }

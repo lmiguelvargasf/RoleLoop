@@ -3,10 +3,11 @@ type EmployerBoardLead = {
   boardUrl: string;
   careersUrl?: string;
   headquarters?: { country: string; source: string };
+  priorityForLatinAmerica?: boolean;
 };
 
-// Official employer boards checked on 2026-11-29. Interleave providers so
-// a bounded search covers both. Hiring eligibility comes from each posting.
+// Official employer boards checked on 2026-11-29. Keep the rotating boards
+// interleaved by provider. Priority affects check order, not job eligibility.
 export const employerBoardLeads: readonly EmployerBoardLead[] = [
   {
     name: "Distru",
@@ -83,5 +84,13 @@ export const employerBoardLeads: readonly EmployerBoardLead[] = [
     boardUrl: "https://jobs.ashbyhq.com/wagmo",
     careersUrl: "https://wagmo.io/careers",
     headquarters: { country: "United States", source: "https://wagmo.io/careers" },
+    priorityForLatinAmerica: true,
+  },
+  {
+    name: "fal",
+    boardUrl: "https://jobs.ashbyhq.com/fal-ai",
+    careersUrl: "https://fal.ai/careers",
+    headquarters: { country: "United States", source: "https://fal.ai/careers" },
+    priorityForLatinAmerica: true,
   },
 ];
